@@ -1,0 +1,78 @@
+// Smoke e2e on the Expo web build. Usage: npm run e2e  (builds dist/, serves it, drives Chrome at 390x844)
+// Screenshots go to docs/evidence/. CHROME_PATH overrides the browser (default: system google-chrome).
+const { chromium } = require('playwright');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const dist = path.resolve(__dirname, '..', 'dist');
+const out = path.resolve(__dirname, '..', 'docs', 'evidence');
+
+function serve(port) {
+  return http
+    .createServer((req, res) => {
+      let f = path.join(dist, decodeURIComponent(req.url.split('?')[0]));
+      if (!f.startsWith(dist) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+        f = path.join(dist, 'index.html'); // single-page app fallback
+      }
+      const ext = path.extname(f);
+      const type = {
+        '.js': 'text/javascript',
+        '.html': 'text/html',
+        '.css': 'text/css',
+        '.ttf': 'font/ttf',
+        '.png': 'image/png',
+      }[ext];
+      res.writeHead(200, type ? { 'Content-Type': type } : {});
+      fs.createReadStream(f).pipe(res);
+    })
+    .listen(port);
+}
+
+async function main() {
+  const server = serve(8099);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const check = (ok, msg) => {
+    if (!ok) throw new Error('FAIL: ' + msg);
+    console.log('ok -', msg);
+  };
+  try {
+    await page.goto('http://localhost:8099/', { waitUntil: 'networkidle' });
+    await page.getByText('Livadski med').waitFor({ timeout: 15000 });
+    check(
+      await page.getByText(/Pčelinjak Brdo · \d+,\d km/).isVisible(),
+      'home shows product with farm and km',
+    );
+    check((await page.getByText('Kajmak').count()) === 0, 'out-of-stock product hidden');
+    await page.screenshot({ path: path.join(out, 'step5-home-390.png') });
+
+    await page.getByLabel('Mliječni').click();
+    check(await page.getByText('Njeguški sir').isVisible(), 'dairy filter shows dairy');
+    check((await page.getByText('Livadski med').count()) === 0, 'dairy filter hides honey');
+    await page.getByLabel('Mliječni').click();
+
+    await page.getByLabel('Pretraga').fill('jaja');
+    check(await page.getByText('Domaća jaja').isVisible(), 'search finds eggs');
+    await page.getByLabel('Pretraga').fill('');
+
+    await page.getByText('Farme', { exact: true }).last().click();
+    await page.getByText(/Uskoro/).waitFor({ timeout: 10000 });
+    check(page.url().endsWith('/farms'), 'tab bar navigates to farms');
+
+    check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});

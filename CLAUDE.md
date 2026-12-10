@@ -18,7 +18,7 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 
 - `npm run check` = lint + format:check + typecheck + test (CI runs it on every PR and push to main)
 - Pre-commit hook (simple-git-hooks + lint-staged): eslint --fix + prettier on staged files. Pre-push: typecheck + test.
-- Web build + screenshot: `EXPO_OFFLINE=1 npx expo export --platform web`, serve `dist/`, Playwright at 390x844. Evidence goes in `docs/evidence/`.
+- `npm run e2e` = web export + e2e/smoke.cjs (Playwright, system Chrome, 390x844). Screenshots go to `docs/evidence/`. Extend smoke.cjs with each new screen.
 
 ## Product rules
 
@@ -41,4 +41,7 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 
 - api.expo.dev is blocked in the cloud sandbox: run `npx expo install` and `expo export` with `EXPO_OFFLINE=1`.
 - Never put test files under `src/app/` (Expo Router treats every file there as a route). Tests live next to code in `src/lib` or in `src/__tests__`.
+- RNTL v14: `render` and `fireEvent.*` are async, always `await` them (else "overlapping act()" errors).
+- When mocking expo-router `Link` in tests, render children inside `<Text>`.
+- Data access goes through src/data/catalog.ts so sample data can be swapped for Supabase without touching screens.
 - TypeScript 6 needs `"types": ["jest"]` in tsconfig for test globals.

@@ -6,6 +6,7 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 - Done: harness drafted and approved (2026-12-10); step 1 code on branch step-1-setup
 - Done: step 2 design system (branch step-2-design-system, PR #2 stacked on PR #1)
+- Done: step 5 home screen on sample data (branch step-5-home, stacked on step 2); tab bar with placeholder Farme/Korpa/Nalog
 - Running: step 1 verification (Expo Go on phone; CI green)
 - Blocked: —
 
@@ -28,4 +29,4 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Next action
 
-- Merge PR 1 then PR 2. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Step 5 (home) can start on mock data meanwhile.
+- Merge PR 1, 2, 3 in order. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Step 5 (home) can start on mock data meanwhile.
