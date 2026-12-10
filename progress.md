@@ -5,18 +5,22 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 ## Plan
 
 - Done: harness drafted and approved (2026-12-10); step 1 code on branch step-1-setup
-- Running: step 1 verification (CI, Expo Go on phone)
+- Done: step 2 design system (branch step-2-design-system, PR #2 stacked on PR #1)
+- Running: step 1 verification (Expo Go on phone; CI green)
 - Blocked: —
 
 ## Outputs
 
 - Repo github.com/Dzoganovic-Stefan/FreshTaste (harness files at root)
 - docs/evidence/step1-home-390.png
+- Step 2: src/theme/tokens.ts, src/ui/_, src/app/styleguide.tsx, docs/mockups/_.html (source mockups), docs/evidence/step2-*.png
 
 ## Decisions
 
 - 2026-12-10: MVP = sellers, products+photos, cart, local pickup, nearby farms list. Map, rewards, delivery later.
 - 2026-12-10: Stefan chose mobile app: Expo + Supabase, new private GitHub repo
+
+- 2026-12-10: Category labels in Serbian (Povrće, Voće, Mliječni, Jaja, Med, Pekara); fonts via @expo-google-fonts; icons via react-native-svg, copied from mockup SVGs
 
 ## Open issues
 
@@ -24,4 +28,4 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Next action
 
-- Merge step 1 PR, then steps 2 (design system) and 3 (Supabase schema) in parallel. Step 3 needs a Supabase project from Stefan.
+- Merge PR 1 then PR 2. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Step 5 (home) can start on mock data meanwhile.
