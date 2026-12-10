@@ -1,0 +1,44 @@
+# CLAUDE.md — FreshTaste
+
+Also follow AGENTS.md (Expo rules: use `npx expo install`, check versioned Expo docs, routes only in `src/app/`).
+
+## Workflow (harness)
+
+- Start every session by reading CLAUDE.md, plan.md, progress.md. Pick the next ready step.
+- Plan before editing. A step is done only when its row in checks.md is `pass` with evidence (test output, CI link, screenshot path).
+- Failed check → fix that step only, with the reason and evidence. Max 3 attempts, then report a blocker.
+- Never weaken a check or skip/disable a test to get green.
+- Update progress.md after each step. When a mistake is corrected, add the rule here under "Learned rules".
+
+## Stack
+
+Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth, storage); Jest + React Native Testing Library (unit); Playwright on the Expo web build (e2e, screenshots at 390px). Manual device check via Expo Go.
+
+## Commands (enforced by hooks/CI, not by memory)
+
+- `npm run check` = lint + format:check + typecheck + test (CI runs it on every PR and push to main)
+- Pre-commit hook (simple-git-hooks + lint-staged): eslint --fix + prettier on staged files. Pre-push: typecheck + test.
+- Web build + screenshot: `EXPO_OFFLINE=1 npx expo export --platform web`, serve `dist/`, Playwright at 390x844. Evidence goes in `docs/evidence/`.
+
+## Product rules
+
+- Currency EUR, distances km. Categories: Veggies, Fruit, Dairy, Eggs, Honey, Bakery.
+- MVP only: sellers, products with photos, cart, local pickup, nearby farms list. No map, rewards, delivery, online payment yet.
+- Product, logo and cover images are real seller photos; icons must blend with them.
+
+## Design
+
+- Source: mockup canvas "New design" page. Vibrant, casual-friendly, not childish. No cartoon faces/animals.
+- Sturdy farm icons (solid earthy fills, dark outline). Soft shadows, pastel tiles, tilted price stickers, bottom nav.
+- Tap/hover feedback on every interactive element.
+
+## Permissions
+
+- Ask before deploying, submitting to app stores, running paid EAS builds, sending anything outside the repo, or spending money.
+- Work on branches + PRs; never push to main directly.
+
+## Learned rules
+
+- api.expo.dev is blocked in the cloud sandbox: run `npx expo install` and `expo export` with `EXPO_OFFLINE=1`.
+- Never put test files under `src/app/` (Expo Router treats every file there as a route). Tests live next to code in `src/lib` or in `src/__tests__`.
+- TypeScript 6 needs `"types": ["jest"]` in tsconfig for test globals.
