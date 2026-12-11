@@ -4,11 +4,10 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Plan
 
-- Done: harness drafted and approved (2026-12-10); step 1 code on branch step-1-setup
-- Done: step 2 design system (branch step-2-design-system, PR #2 stacked on PR #1)
-- Done: step 5 home screen on sample data (branch step-5-home, stacked on step 2); tab bar with placeholder Farme/Korpa/Nalog
-- Running: step 1 verification (Expo Go on phone; CI green)
-- Blocked: —
+- Done: steps 1, 2, 5 merged to main (PR #1–#3). Step 1 confirmed on Stefan's phone (Expo Go).
+- Done: step 6 farms list + farm page + phone location (branch step-6-farms, PR #4)
+- Running: —
+- Blocked: step 3 (Supabase) waits for project URL + anon key from Stefan
 
 ## Outputs
 
@@ -29,4 +28,4 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Next action
 
-- Merge PR 1, 2, 3 in order. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Step 5 (home) can start on mock data meanwhile.
+- Merge PR #4. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Next without keys: step 8 cart + pickup on sample data (local state), or step 4 auth UI.

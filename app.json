@@ -34,6 +34,12 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "FreshTaste koristi tvoju lokaciju da prika\u017ee farme u blizini."
+        }
       ]
     ],
     "experiments": {

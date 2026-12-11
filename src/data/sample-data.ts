@@ -1,49 +1,67 @@
 // Sample data until the Supabase schema (plan step 3) is in place. Not real farms.
 import type { Farm, Product } from './types';
 
+const farm = (f: Omit<Farm, 'logoUrl' | 'coverUrl'>): Farm => ({
+  ...f,
+  logoUrl: null,
+  coverUrl: null,
+});
+
 export const sampleFarms: Farm[] = [
-  {
+  farm({
     id: 'f1',
     name: 'Pčelinjak Brdo',
     town: 'Danilovgrad',
     location: { lat: 42.553, lng: 19.105 },
-    logoUrl: null,
-  },
-  {
+    description: 'Porodični pčelinjak na obroncima iznad Zete. Livadski i kestenov med.',
+    pickupAddress: 'Brdo bb, Danilovgrad',
+    pickupHours: 'Pon–Sub 9–18',
+  }),
+  farm({
     id: 'f2',
     name: 'Zelena dolina',
     town: 'Podgorica',
     location: { lat: 42.47, lng: 19.28 },
-    logoUrl: null,
-  },
-  {
+    description: 'Sezonsko povrće uzgojeno bez pesticida, brano isto jutro.',
+    pickupAddress: 'Zagorič, Podgorica',
+    pickupHours: 'Uto, Čet, Sub 8–13',
+  }),
+  farm({
     id: 'f3',
     name: 'Stari voćnjak',
     town: 'Bijelo Polje',
     location: { lat: 43.038, lng: 19.747 },
-    logoUrl: null,
-  },
-  {
+    description: 'Stare sorte jabuka i krušaka sa sjevera.',
+    pickupAddress: 'Nedakusi, Bijelo Polje',
+    pickupHours: 'Sub 9–14',
+  }),
+  farm({
     id: 'f4',
     name: 'Sunčane koke',
     town: 'Golubovci',
     location: { lat: 42.335, lng: 19.231 },
-    logoUrl: null,
-  },
-  {
+    description: 'Jaja kokošaka iz slobodnog uzgoja.',
+    pickupAddress: 'Mataguži, Golubovci',
+    pickupHours: 'Svaki dan 8–20',
+  }),
+  farm({
     id: 'f5',
     name: 'Mljekara Planina',
     town: 'Nikšić',
     location: { lat: 42.773, lng: 18.944 },
-    logoUrl: null,
-  },
-  {
+    description: 'Sir i kajmak od mlijeka sa planinskih pašnjaka.',
+    pickupAddress: 'Kličevo, Nikšić',
+    pickupHours: 'Pet–Ned 9–15',
+  }),
+  farm({
     id: 'f6',
     name: 'Pekara Kod Mila',
     town: 'Podgorica',
     location: { lat: 42.44, lng: 19.25 },
-    logoUrl: null,
-  },
+    description: 'Hljeb na kvascu i kukuruzni hljeb iz krušne peći.',
+    pickupAddress: 'Stara Varoš, Podgorica',
+    pickupHours: 'Pon–Sub 6–12',
+  }),
 ];
 
 export const sampleProducts: Product[] = [
@@ -126,5 +144,15 @@ export const sampleProducts: Product[] = [
     unit: 'kg',
     photoUrl: null,
     inStock: false,
+  },
+  {
+    id: 'p9',
+    farmId: 'f1',
+    name: 'Kestenov med',
+    category: 'honey',
+    priceCents: 1100,
+    unit: 'tegla 450 g',
+    photoUrl: null,
+    inStock: true,
   },
 ];

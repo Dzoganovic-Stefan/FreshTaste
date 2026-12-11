@@ -44,4 +44,7 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - RNTL v14: `render` and `fireEvent.*` are async, always `await` them (else "overlapping act()" errors).
 - When mocking expo-router `Link` in tests, render children inside `<Text>`.
 - Data access goes through src/data/catalog.ts so sample data can be swapped for Supabase without touching screens.
+- Tab screens stay mounted on web, so e2e selectors can match hidden copies: add `.filter({ visible: true })` or a more specific name.
+- When sample data changes, update test expectations to the new data; never loosen the assertion.
+- `jest/setup.ts` mocks expo-location as denied; override per test with `jest.mocked(...).mockResolvedValueOnce`.
 - TypeScript 6 needs `"types": ["jest"]` in tsconfig for test globals.

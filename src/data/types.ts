@@ -7,6 +7,10 @@ export type Farm = {
   town: string;
   location: LatLng;
   logoUrl: string | null;
+  coverUrl: string | null;
+  description: string;
+  pickupAddress: string;
+  pickupHours: string; // e.g. "Sub 8–13"
 };
 
 export type Product = {

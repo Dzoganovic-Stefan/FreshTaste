@@ -33,3 +33,20 @@ export function listProducts(
     })
     .sort((a, b) => a.distanceKm - b.distanceKm);
 }
+
+/** One farm with its distance and all its products (in stock first). */
+export function farmDetail(catalog: Catalog, id: string, from: LatLng) {
+  const f = nearbyFarms(catalog, from).find((x) => x.id === id);
+  if (!f) return null;
+  const products = catalog.products
+    .filter((p) => p.farmId === id)
+    .sort((a, b) => Number(b.inStock) - Number(a.inStock));
+  return { ...f, products };
+}
+
+/** Category ids a farm sells (in stock), for chips on the farm list. */
+export function farmCategories(catalog: Catalog, id: string): CategoryId[] {
+  return [
+    ...new Set(catalog.products.filter((p) => p.farmId === id && p.inStock).map((p) => p.category)),
+  ];
+}
