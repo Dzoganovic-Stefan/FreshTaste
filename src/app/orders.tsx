@@ -1,0 +1,85 @@
+import { router } from 'expo-router';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { sampleCatalog } from '@/data/catalog';
+import type { OrderStatus } from '@/data/types';
+import { formatEur } from '@/lib/format';
+import { formatPickupDate } from '@/lib/pickup';
+import { useStore } from '@/state/store';
+import { colors, fonts, radii, shadow } from '@/theme/tokens';
+import { Button } from '@/ui/button';
+import { IconButton } from '@/ui/icon-button';
+import { Tag } from '@/ui/tag';
+import { Body, Heading } from '@/ui/text';
+
+export const statusLabel: Record<OrderStatus, { label: string; color: string }> = {
+  pending: { label: 'Čeka potvrdu farme', color: colors.sunny },
+  confirmed: { label: 'Potvrđeno', color: colors.leaf },
+  ready: { label: 'Spremno za preuzimanje', color: colors.sky },
+  picked_up: { label: 'Preuzeto', color: colors.mint },
+  cancelled: { label: 'Otkazano', color: colors.bubblegum },
+};
+
+export default function OrdersScreen() {
+  const { orders } = useStore();
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.head}>
+          <IconButton icon="back" label="Nazad" onPress={back} />
+          <Heading size={30}>Narudžbe</Heading>
+        </View>
+        {orders.length === 0 && <Body muted>Još nemaš narudžbi.</Body>}
+        {orders.map((o) => {
+          const farm = sampleCatalog.farms.find((f) => f.id === o.farmId)!;
+          const s = statusLabel[o.status];
+          return (
+            <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farm.name}`}>
+              <View style={styles.row}>
+                <Text style={styles.farm}>{farm.name}</Text>
+                <Tag label={s.label} color={s.color} />
+              </View>
+              {o.lines.map((l) => (
+                <View key={l.productId} style={styles.row}>
+                  <Body>
+                    {l.qty} × {l.name}
+                  </Body>
+                  <Body>{formatEur(l.qty * l.priceCents)}</Body>
+                </View>
+              ))}
+              <View style={[styles.row, styles.divider]}>
+                <Text style={styles.total}>Ukupno {formatEur(o.totalCents)}</Text>
+              </View>
+              <Body muted style={styles.small}>
+                Preuzimanje {formatPickupDate(o.pickupDate)} · {farm.pickupHours} ·{' '}
+                {farm.pickupAddress}
+              </Body>
+            </View>
+          );
+        })}
+        <Button label="Nastavi kupovinu" variant="light" onPress={() => router.navigate('/')} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.cream },
+  content: { padding: 20, gap: 14, paddingBottom: 48 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: radii.card,
+    padding: 16,
+    gap: 8,
+    ...shadow.soft,
+  },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  farm: { fontFamily: fonts.heading, fontSize: 18, color: colors.ink, flexShrink: 1 },
+  divider: { borderTopWidth: 1, borderTopColor: colors.photo, paddingTop: 8 },
+  total: { fontFamily: fonts.bodyBlack, fontSize: 15, color: colors.ink },
+  small: { fontSize: 13 },
+});

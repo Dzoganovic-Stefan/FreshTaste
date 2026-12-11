@@ -92,6 +92,42 @@ async function main() {
     await page.getByText('Preuzimanje na farmi').waitFor({ timeout: 10000 });
     check(page.url().includes('/farm/f4'), 'home farm strip opens farm page');
 
+    // Step 8: cart with pickup, two farms → two orders
+    await page.getByLabel('Nazad').filter({ visible: true }).click();
+    await page.getByText('Početna', { exact: true }).filter({ visible: true }).click();
+    await page.getByLabel('Dodaj u korpu: Paradajz').filter({ visible: true }).click();
+    await page.getByLabel('Dodaj u korpu: Livadski med').filter({ visible: true }).click();
+    await page.getByLabel('Dodaj u korpu: Livadski med').filter({ visible: true }).click();
+    await page.getByText('Korpa', { exact: true }).last().click();
+    await page.getByText(/svaka dobija svoju narudžbu/).waitFor({ timeout: 10000 });
+    check(await page.getByText(/^23,50\s€$/).isVisible(), 'cart total 2×9,50 + 4,50 = 23,50 €');
+    const order = page.getByRole('button', { name: /Naruči|Izaberi termin/ });
+    check(
+      (await order.getAttribute('aria-disabled')) === 'true',
+      'order disabled until pickup dates chosen',
+    );
+    await page
+      .getByRole('button', { name: /^Pčelinjak Brdo: / })
+      .first()
+      .click();
+    await page
+      .getByRole('button', { name: /^Zelena dolina: / })
+      .first()
+      .click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step8-cart-390.png') });
+    await page.getByRole('button', { name: 'Naruči' }).click();
+    await page.getByText('Narudžbe', { exact: true }).waitFor({ timeout: 10000 });
+    check(page.url().endsWith('/orders'), 'order goes to orders screen');
+    check(
+      (await page.getByText('Čeka potvrdu farme').count()) === 2,
+      'two orders created, one per farm',
+    );
+    check(await page.getByText(/Ukupno 19,00\s€/).isVisible(), 'honey order total 19,00 €');
+    check(await page.getByText(/Ukupno 4,50\s€/).isVisible(), 'veg order total 4,50 €');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
+
     check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
   } finally {
     await browser.close();

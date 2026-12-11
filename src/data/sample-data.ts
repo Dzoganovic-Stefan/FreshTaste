@@ -16,6 +16,7 @@ export const sampleFarms: Farm[] = [
     description: 'Porodični pčelinjak na obroncima iznad Zete. Livadski i kestenov med.',
     pickupAddress: 'Brdo bb, Danilovgrad',
     pickupHours: 'Pon–Sub 9–18',
+    pickup: { days: [1, 2, 3, 4, 5, 6], fromHour: 9, toHour: 18 },
   }),
   farm({
     id: 'f2',
@@ -25,6 +26,7 @@ export const sampleFarms: Farm[] = [
     description: 'Sezonsko povrće uzgojeno bez pesticida, brano isto jutro.',
     pickupAddress: 'Zagorič, Podgorica',
     pickupHours: 'Uto, Čet, Sub 8–13',
+    pickup: { days: [2, 4, 6], fromHour: 8, toHour: 13 },
   }),
   farm({
     id: 'f3',
@@ -34,6 +36,7 @@ export const sampleFarms: Farm[] = [
     description: 'Stare sorte jabuka i krušaka sa sjevera.',
     pickupAddress: 'Nedakusi, Bijelo Polje',
     pickupHours: 'Sub 9–14',
+    pickup: { days: [6], fromHour: 9, toHour: 14 },
   }),
   farm({
     id: 'f4',
@@ -43,6 +46,7 @@ export const sampleFarms: Farm[] = [
     description: 'Jaja kokošaka iz slobodnog uzgoja.',
     pickupAddress: 'Mataguži, Golubovci',
     pickupHours: 'Svaki dan 8–20',
+    pickup: { days: [0, 1, 2, 3, 4, 5, 6], fromHour: 8, toHour: 20 },
   }),
   farm({
     id: 'f5',
@@ -52,6 +56,7 @@ export const sampleFarms: Farm[] = [
     description: 'Sir i kajmak od mlijeka sa planinskih pašnjaka.',
     pickupAddress: 'Kličevo, Nikšić',
     pickupHours: 'Pet–Ned 9–15',
+    pickup: { days: [5, 6, 0], fromHour: 9, toHour: 15 },
   }),
   farm({
     id: 'f6',
@@ -61,6 +66,7 @@ export const sampleFarms: Farm[] = [
     description: 'Hljeb na kvascu i kukuruzni hljeb iz krušne peći.',
     pickupAddress: 'Stara Varoš, Podgorica',
     pickupHours: 'Pon–Sub 6–12',
+    pickup: { days: [1, 2, 3, 4, 5, 6], fromHour: 6, toHour: 12 },
   }),
 ];
 
