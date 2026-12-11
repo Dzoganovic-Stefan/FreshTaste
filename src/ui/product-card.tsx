@@ -5,6 +5,7 @@ import { formatKm } from '@/lib/format';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
 
 import { PriceSticker } from './price-sticker';
+import { Tag } from './tag';
 import { Squish } from './squish';
 
 export type ProductCardProps = {
@@ -14,6 +15,7 @@ export type ProductCardProps = {
   priceCents: number;
   photoUrl?: string | null;
   stickerColor?: string;
+  soldOut?: boolean;
   onPress?: () => void;
 };
 
@@ -23,7 +25,7 @@ export function ProductCard(p: ProductCardProps) {
       accessibilityRole="button"
       accessibilityLabel={`${p.name}, ${p.farmName}`}
       onPress={p.onPress}
-      style={styles.card}
+      style={[styles.card, p.soldOut && styles.soldOut]}
     >
       <View style={styles.photoWrap}>
         {p.photoUrl ? (
@@ -36,6 +38,11 @@ export function ProductCard(p: ProductCardProps) {
         <View style={styles.sticker}>
           <PriceSticker cents={p.priceCents} color={p.stickerColor} />
         </View>
+        {p.soldOut && (
+          <View style={styles.soldOutTag}>
+            <Tag label="Rasprodato" color={colors.white} />
+          </View>
+        )}
       </View>
       <View style={styles.meta}>
         <Text style={styles.name} numberOfLines={1}>
@@ -57,6 +64,8 @@ const styles = StyleSheet.create({
     gap: 6,
     ...shadow.soft,
   },
+  soldOut: { opacity: 0.6 },
+  soldOutTag: { position: 'absolute', top: 6, right: 6 },
   photoWrap: { height: 112 },
   photo: { ...StyleSheet.absoluteFill, borderRadius: 18 },
   placeholder: { backgroundColor: colors.photo, alignItems: 'center', justifyContent: 'center' },

@@ -4,7 +4,10 @@ import HomeScreen from '@/app/(tabs)/index';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
-  return { Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text> };
+  return {
+    Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
+    router: { push: jest.fn() },
+  };
 });
 
 it('shows nearby farms, categories and in-stock products with price and km', async () => {
@@ -12,7 +15,7 @@ it('shows nearby farms, categories and in-stock products with price and km', asy
   expect(screen.getByText('Farme u blizini')).toBeTruthy();
   expect(screen.getByLabelText('Povrće')).toBeTruthy();
   expect(screen.getByText('Livadski med')).toBeTruthy();
-  expect(screen.getByText(/Pčelinjak Brdo · \d+,\d km/)).toBeTruthy();
+  expect(screen.getAllByText(/Pčelinjak Brdo · \d+,\d km/)).toHaveLength(2); // two honeys
   expect(screen.queryByText('Kajmak')).toBeNull(); // out of stock
 });
 

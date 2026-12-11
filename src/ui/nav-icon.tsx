@@ -1,9 +1,18 @@
 import type { ColorValue } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-export type NavIconName = 'home' | 'farms' | 'cart' | 'account' | 'search' | 'pin';
+export type NavIconName =
+  'home' | 'farms' | 'cart' | 'account' | 'search' | 'pin' | 'back' | 'clock' | 'chevron';
 
 const paths: Record<NavIconName, React.ReactNode> = {
+  back: <Path d="M15 5l-7 7 7 7" />,
+  chevron: <Path d="M9 5l7 7-7 7" />,
+  clock: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 7v5l3 2" />
+    </>
+  ),
   home: <Path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z" />,
   farms: <Path d="M3 10l9-6 9 6v11H3zM9 21v-6h6v6" />,
   cart: <Path d="M3 10h18l-2 10a1 1 0 01-1 1H6a1 1 0 01-1-1zM7 10l3-6M17 10l-3-6" />,

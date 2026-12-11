@@ -1,13 +1,16 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { DEFAULT_LOCATION, listProducts, nearbyFarms, sampleCatalog } from '@/data/catalog';
+import { listProducts, nearbyFarms, sampleCatalog } from '@/data/catalog';
+import { useBuyerLocation } from '@/lib/use-buyer-location';
 import { categories, type CategoryId, colors, fonts, shadow } from '@/theme/tokens';
 import { CategoryTile } from '@/ui/category-tile';
+import { FarmAvatar } from '@/ui/farm-avatar';
 import { NavIcon } from '@/ui/nav-icon';
 import { ProductCard } from '@/ui/product-card';
+import { Squish } from '@/ui/squish';
 import { Body, Heading } from '@/ui/text';
 
 const stickerColors = [colors.sunny, colors.bubblegum, colors.sky];
@@ -15,11 +18,12 @@ const stickerColors = [colors.sunny, colors.bubblegum, colors.sky];
 export default function HomeScreen() {
   const [category, setCategory] = useState<CategoryId | undefined>();
   const [query, setQuery] = useState('');
+  const loc = useBuyerLocation();
 
-  const farms = useMemo(() => nearbyFarms(sampleCatalog, DEFAULT_LOCATION), []);
+  const farms = useMemo(() => nearbyFarms(sampleCatalog, loc.coords), [loc.coords]);
   const products = useMemo(
-    () => listProducts(sampleCatalog, DEFAULT_LOCATION, { category, query }),
-    [category, query],
+    () => listProducts(sampleCatalog, loc.coords, { category, query }),
+    [category, query, loc.coords],
   );
   const listTitle = category
     ? categories.find((c) => c.id === category)!.label
@@ -32,7 +36,7 @@ export default function HomeScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.locationPill}>
           <NavIcon name="pin" color={colors.deepGreen} size={18} />
-          <Text style={styles.locationText}>Podgorica</Text>
+          <Text style={styles.locationText}>{loc.label}</Text>
         </View>
 
         <Heading size={38} style={styles.hero}>
@@ -65,16 +69,18 @@ export default function HomeScreen() {
           contentContainerStyle={styles.farmStrip}
         >
           {farms.map((f) => (
-            <View key={f.id} style={styles.farm}>
-              <View style={styles.farmRing}>
-                <View style={styles.farmPhoto}>
-                  <Text style={styles.farmInitial}>{f.name[0]}</Text>
-                </View>
-              </View>
+            <Squish
+              key={f.id}
+              accessibilityRole="button"
+              accessibilityLabel={f.name}
+              onPress={() => router.push({ pathname: '/farm/[id]', params: { id: f.id } })}
+              style={styles.farm}
+            >
+              <FarmAvatar name={f.name} logoUrl={f.logoUrl} />
               <Text style={styles.farmName} numberOfLines={1}>
                 {f.name}
               </Text>
-            </View>
+            </Squish>
           ))}
         </ScrollView>
 
@@ -146,22 +152,6 @@ const styles = StyleSheet.create({
   farmStrip: { gap: 10, paddingHorizontal: 20 },
   farmScroll: { marginHorizontal: -20 },
   farm: { width: 72, alignItems: 'center', gap: 5 },
-  farmRing: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 3,
-    borderColor: colors.leaf,
-    padding: 3,
-  },
-  farmPhoto: {
-    flex: 1,
-    borderRadius: 999,
-    backgroundColor: colors.photo,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  farmInitial: { fontFamily: fonts.heading, fontSize: 20, color: colors.muted },
   farmName: { fontFamily: fonts.body, fontSize: 11, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between' },
   third: { width: '30%', flexGrow: 1 },

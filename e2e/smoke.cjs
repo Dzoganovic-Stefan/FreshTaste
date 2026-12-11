@@ -46,8 +46,8 @@ async function main() {
     await page.goto('http://localhost:8099/', { waitUntil: 'networkidle' });
     await page.getByText('Livadski med').waitFor({ timeout: 15000 });
     check(
-      await page.getByText(/Pčelinjak Brdo · \d+,\d km/).isVisible(),
-      'home shows product with farm and km',
+      (await page.getByText(/Pčelinjak Brdo · \d+,\d km/).count()) === 2,
+      'home shows both honeys with farm and km',
     );
     check((await page.getByText('Kajmak').count()) === 0, 'out-of-stock product hidden');
     await page.screenshot({ path: path.join(out, 'step5-home-390.png') });
@@ -62,8 +62,35 @@ async function main() {
     await page.getByLabel('Pretraga').fill('');
 
     await page.getByText('Farme', { exact: true }).last().click();
-    await page.getByText(/Uskoro/).waitFor({ timeout: 10000 });
+    await page.getByText(/najbliže prvo/).waitFor({ timeout: 10000 });
     check(page.url().endsWith('/farms'), 'tab bar navigates to farms');
+    const labels = await page
+      .getByRole('button', { name: /km$|m$/ })
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+    check(
+      labels[0].startsWith('Pekara Kod Mila') && labels.at(-1).startsWith('Stari voćnjak'),
+      'farms sorted nearest first',
+    );
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step6-farms-390.png') });
+
+    await page.getByRole('button', { name: /^Mljekara Planina, / }).click();
+    await page.getByText('Preuzimanje na farmi').waitFor({ timeout: 10000 });
+    check(page.url().includes('/farm/f5'), 'farm page opens');
+    check(await page.getByText('Rasprodato').isVisible(), 'sold-out product marked');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step6-farm-page-390.png') });
+    await page.getByLabel('Nazad').click();
+    await page.getByText(/najbliže prvo/).waitFor({ timeout: 10000 });
+    check(page.url().endsWith('/farms'), 'back returns to farms');
+
+    await page.getByText('Početna', { exact: true }).last().click();
+    await page
+      .getByRole('button', { name: 'Sunčane koke', exact: true })
+      .filter({ visible: true })
+      .click();
+    await page.getByText('Preuzimanje na farmi').waitFor({ timeout: 10000 });
+    check(page.url().includes('/farm/f4'), 'home farm strip opens farm page');
 
     check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
   } finally {
