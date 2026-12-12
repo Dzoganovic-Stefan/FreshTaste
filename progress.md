@@ -29,10 +29,15 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - 2026-12-12: Clients cannot INSERT orders/order_items; only `place_orders(lines, pickup_dates)` can, so prices and totals always come from `products`. Demo farms have owner_id null.
 - 2026-12-12: A failed catalog request shows an error with retry; it never falls back to sample data.
 
+- 2026-12-12: Login = Supabase magic link (PKCE) + 6-digit code from the same email. Register chooses role (buyer/seller) and name, stored via the sign-up trigger, role cannot change (column grant). Login mode never creates accounts.
+- 2026-12-12: Browsing needs no account; login is asked when a buyer orders. Only buyers order (UI); the DB does not forbid sellers.
+- 2026-12-12: Cart is kept in AsyncStorage (the magic link may open a fresh app/tab).
+- 2026-12-12: Step 10 recorded in plan.md/checks.md: push notification + new-orders counter for sellers (not started); final check is now step 11.
+
 ## Open issues
 
 - Payment-at-pickup, multi-farm cart split, buyer location method
 
 ## Next action
 
-- Merge PR for step 3. Then step 4 (login, roles) and wire orders to `place_orders` (store.tsx + orders screen read from `orders`/`order_items`). Enable email auth / redirect URLs in the Supabase dashboard first. Step 7 needs a storage bucket policy.
+- Stefan: run docs/step4-manual-check.md, check Supabase Authentication settings (README) and that both the Magic Link and Confirm signup email templates contain {{ .Token }}. Then merge PR step 3, then step 4. Next build: step 7 seller products (needs storage bucket policy) or step 9 seller orders (then step 10 notifications).

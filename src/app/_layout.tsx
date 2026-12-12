@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { CatalogProvider } from '@/data/catalog-provider';
+import { AuthProvider } from '@/state/auth';
 import { StoreProvider } from '@/state/store';
 import { useAppFonts } from '@/theme/use-app-fonts';
 
@@ -17,10 +18,12 @@ export default function RootLayout() {
   if (!ready) return null;
   return (
     <CatalogProvider>
-      <StoreProvider>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false }} />
-      </StoreProvider>
+      <AuthProvider>
+        <StoreProvider persistCart>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false }} />
+        </StoreProvider>
+      </AuthProvider>
     </CatalogProvider>
   );
 }

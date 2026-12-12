@@ -19,18 +19,19 @@ Kasnije (NIJE u MVP): mapa, nagrade/stamp kartica, dostava, online plaćanje.
 
 ## Koraci (svaki ima jedan izlaz i jednu provjeru — vidi checks.md)
 
-| #   | Korak                                                                                                  | Izlaz                         | Paralelno sa |
-| --- | ------------------------------------------------------------------------------------------------------ | ----------------------------- | ------------ |
-| 1   | Postavka repoa: Expo + Expo Router, TS strict, lint, format, testovi, CI, git hookovi                  | repo + CLAUDE.md              | —            |
-| 2   | Dizajn sistem iz mockupa: boje, fontovi, dugmad, kartice, ikone kategorija                             | `src/ui/*` + styleguide ekran | 3            |
-| 3   | Baza: tabele farmers, products, orders, order_items + RLS pravila + seed podaci                        | `supabase/migrations/*`       | 2            |
-| 4   | Prijava (email link) i uloge kupac / prodavac                                                          | ekrani Prijava, Nalog         | —            |
-| 5   | Početna: kategorije, proizvodi po kategoriji, kartice sa nazivom farme i udaljenošću, donja navigacija | tab Početna                   | 6            |
-| 6   | Lista obližnjih farmi (sortirana po km od lokacije kupca) + stranica farme                             | tab Farme, ekran farme        | 5            |
-| 7   | Prodavac: dodavanje/izmjena proizvoda sa fotografijom (kamera ili galerija), cijena, zaliha            | ekran Moji proizvodi          | —            |
-| 8   | Korpa i narudžba sa preuzimanjem (izbor termina), bez online plaćanja                                  | tab Korpa, ekran Narudžbe     | —            |
-| 9   | Prodavac vidi i potvrđuje narudžbe                                                                     | ekran Narudžbe prodavca       | —            |
-| 10  | Završna provjera: e2e tok kupca i prodavca, screenshotovi vs mockup, izvještaj                         | report.md                     | —            |
+| #   | Korak                                                                                                                        | Izlaz                                                        | Paralelno sa |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------ |
+| 1   | Postavka repoa: Expo + Expo Router, TS strict, lint, format, testovi, CI, git hookovi                                        | repo + CLAUDE.md                                             | —            |
+| 2   | Dizajn sistem iz mockupa: boje, fontovi, dugmad, kartice, ikone kategorija                                                   | `src/ui/*` + styleguide ekran                                | 3            |
+| 3   | Baza: tabele farmers, products, orders, order_items + RLS pravila + seed podaci                                              | `supabase/migrations/*`                                      | 2            |
+| 4   | Prijava (email link) i uloge kupac / prodavac                                                                                | ekrani Prijava, Nalog                                        | —            |
+| 5   | Početna: kategorije, proizvodi po kategoriji, kartice sa nazivom farme i udaljenošću, donja navigacija                       | tab Početna                                                  | 6            |
+| 6   | Lista obližnjih farmi (sortirana po km od lokacije kupca) + stranica farme                                                   | tab Farme, ekran farme                                       | 5            |
+| 7   | Prodavac: dodavanje/izmjena proizvoda sa fotografijom (kamera ili galerija), cijena, zaliha                                  | ekran Moji proizvodi                                         | —            |
+| 8   | Korpa i narudžba sa preuzimanjem (izbor termina), bez online plaćanja                                                        | tab Korpa, ekran Narudžbe                                    | —            |
+| 9   | Prodavac vidi i potvrđuje narudžbe                                                                                           | ekran Narudžbe prodavca                                      | —            |
+| 10  | Obavještenje prodavcu o novoj narudžbi: push notifikacija + brojač novih narudžbi na ekranu prodavca (ZAPISANO, nije počelo) | push token u bazi, Edge Function / webhook, brojač na ekranu | —            |
+| 11  | Završna provjera: e2e tok kupca i prodavca, screenshotovi vs mockup, izvještaj                                               | report.md                                                    | —            |
 
 ## Odluke za koje mi treba tvoja potvrda
 

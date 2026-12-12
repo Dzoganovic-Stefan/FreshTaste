@@ -19,3 +19,16 @@ Rad se vodi kroz `plan.md`, `checks.md`, `progress.md` i `CLAUDE.md`.
 - Migracije i probni podaci su u `supabase/`. Prijava u CLI: `npx supabase login`, pa `npx supabase link --project-ref <ref>`.
 - `npm run db:push` primjenjuje migracije i seed na povezani projekat. `npm run db:test` pokreće RLS testove (sve se poništava, ništa ne ostaje u bazi).
 - `npm run e2e` radi na probnim podacima (ključevi se isključuju), `npm run e2e:live` na pravoj bazi.
+
+## Prijava (Supabase Auth)
+
+Prijava je email link bez lozinke, uz kod od 6 cifara iz iste poruke. Registracija bira ulogu (kupac ili prodavac) i ime, a uloga se kasnije ne mijenja. Pregled farmi radi bez naloga, a prijava se traži kad kupac naručuje.
+
+Podešavanje u Supabase panelu (projekat → Authentication):
+
+1. **Sign In / Providers → Email**: uključeno, "Allow new users to sign up" na ON.
+2. **URL Configuration**: Site URL `http://localhost:8081`. Redirect URLs: `freshtaste://**`, `exp://**` (samo za Expo Go, ukloniti prije objave u prodavnicama) i `http://localhost:8081/**`. Kad se pojavi pravi web domen, dodati ga ovdje.
+3. **Emails → Templates**: i "Magic Link" i "Confirm signup" treba da sadrže `{{ .ConfirmationURL }}` (link) i `{{ .Token }}` (kod od 6 cifara). Novi korisnici dobijaju "Confirm signup", postojeći "Magic Link".
+4. **Slanje emailova**: ugrađeno slanje ide samo članovima tima i oko 2 poruke na sat. Za prave korisnike podesiti vlastiti SMTP (Authentication → Emails → SMTP Settings).
+
+Ručna provjera: `docs/step4-manual-check.md`.

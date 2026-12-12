@@ -56,3 +56,8 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - `npm run e2e` blanks the Supabase env so it stays on sample data; use `npm run e2e:live` for the real project. On Windows set `CHROME_PATH` (Edge works).
 - A stale generated `.expo/types/router.d.ts` makes `typecheck` fail on routes that exist; it is gitignored, delete it and let Expo regenerate.
 - When migrations change, update supabase/seed.sql and `src/__tests__/db-parity.test.ts` expectations together; run `npm run db:test` before opening the PR.
+- Do not pass `queryParams` to `Linking.createURL` for the magic-link redirect: on web it encodes them twice (found by e2e:live). `redirectUrl()` in src/lib/auth.ts builds `?next=` by hand; `next` is checked against an allowlist (`safeNext`).
+- `Squish` styles an inner Animated.View, so `flex`/`alignSelf` are mirrored onto its Pressable; without that, `flex: 1` buttons collapse in a row.
+- Tests: `renderApp(ui, cart, { client, user, profile, persistCart })` wraps catalog + auth + store. Use `fakeClient()` and the `buyer`/`seller` fixtures from src/test-supabase.ts; `AsyncStorage` and `expo-linking` are mocked in jest/setup.ts.
+- Magic-link and OTP emails cannot be received in automation: e2e intercepts `**/auth/v1/otp*`; the real click is checked by hand with docs/step4-manual-check.md.
+- Orders never come from the client: signed in = `place_orders` RPC, then re-read `orders` (RLS). Without Supabase keys orders stay in memory.

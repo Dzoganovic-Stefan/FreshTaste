@@ -12,3 +12,13 @@ jest.mock('@supabase/supabase-js', () => ({
     throw new Error('Tests must not create a real Supabase client; pass a fake client.');
   }),
 }));
+
+// In-memory AsyncStorage so cart/session persistence never touches a device.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+// expo-linking needs the native manifest to build URLs; tests get a freshtaste:// URL instead.
+jest.mock('expo-linking', () => ({
+  createURL: (path: string) => `freshtaste://${path}`,
+}));

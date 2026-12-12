@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export type SupabaseConfig = { url: string; anonKey: string };
@@ -31,9 +32,17 @@ let client: SupabaseClient | null = null;
 export function getSupabase(): SupabaseClient | null {
   const config = getSupabaseConfig();
   if (!config) return null;
-  // Browsing needs no session yet; login (plan step 4) adds persistence.
+  // Magic-link login uses PKCE: the link carries a one-time `code` that /auth/callback exchanges.
+  // Sessions persist in AsyncStorage (localStorage on web). The URL is never parsed automatically;
+  // src/app/auth/callback.tsx does it explicitly.
   client ??= createClient(config.url, config.anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    auth: {
+      storage: AsyncStorage,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      flowType: 'pkce',
+    },
   });
   return client;
 }

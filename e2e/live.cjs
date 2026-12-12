@@ -82,6 +82,65 @@ async function main() {
     );
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step3-live-farm-390.png') });
+
+    // Step 4: cart survives a reload, ordering needs login, registration sends the right request.
+    let otp = null;
+    await page.route('**/auth/v1/otp*', async (route) => {
+      const cors = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-headers': '*',
+        'access-control-allow-methods': '*',
+      };
+      if (route.request().method() === 'OPTIONS')
+        return route.fulfill({ status: 204, headers: cors });
+      otp = { url: route.request().url(), body: route.request().postDataJSON() };
+      return route.fulfill({
+        status: 200,
+        headers: cors,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
+    await page.goto('http://localhost:8098/', { waitUntil: 'networkidle' });
+    await page.getByText('Livadski med').first().waitFor({ timeout: 20000 });
+    await page.getByLabel('Dodaj u korpu: Livadski med').filter({ visible: true }).first().click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByText('Korpa', { exact: true }).last().click();
+    await page
+      .getByText('Pčelinjak Brdo', { exact: true })
+      .filter({ visible: true })
+      .waitFor({ timeout: 10000 });
+    check(true, 'cart survives a page reload');
+    await page.getByRole('button', { name: 'Prijavi se da naručiš' }).click();
+    await page
+      .getByText('Prijava', { exact: true })
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(page.url().includes('/login'), 'signed-out buyer is sent to login when ordering');
+    await page.getByLabel('Registracija').click();
+    await page.getByLabel('Ime', { exact: true }).fill('Test Kupac');
+    await page.getByLabel('Uloga: Kupac').click();
+    await page.getByLabel('Email', { exact: true }).fill('Test@Primjer.me');
+    await page.screenshot({ path: path.join(out, 'step4-register-390.png') });
+    await page.getByRole('button', { name: 'Pošalji link' }).click();
+    await page.getByText('Provjeri email').waitFor({ timeout: 10000 });
+    check(otp !== null, 'registration calls the Supabase OTP endpoint');
+    check(
+      otp.body.email === 'test@primjer.me' &&
+        otp.body.create_user === true &&
+        otp.body.data.role === 'buyer' &&
+        otp.body.data.display_name === 'Test Kupac',
+      'request carries email, create_user, chosen role and name: ' + JSON.stringify(otp.body.data),
+    );
+    check(
+      decodeURIComponent(otp.url).includes(
+        'redirect_to=http://localhost:8098/auth/callback?next=%2Fcart',
+      ),
+      'magic link redirects to /auth/callback and back to the cart',
+    );
+    await page.screenshot({ path: path.join(out, 'step4-check-email-390.png') });
+
     check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
   } finally {
     await browser.close();
