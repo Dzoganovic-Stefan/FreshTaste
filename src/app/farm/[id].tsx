@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { farmDetail, sampleCatalog } from '@/data/catalog';
+import { farmDetail } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import { formatKm } from '@/lib/format';
 import { useBuyerLocation } from '@/lib/use-buyer-location';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
@@ -21,7 +22,8 @@ export default function FarmScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const loc = useBuyerLocation();
   const { dispatch } = useStore();
-  const farm = farmDetail(sampleCatalog, id, loc.coords);
+  const { catalog } = useCatalog();
+  const farm = farmDetail(catalog, id, loc.coords);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/farms'));
 
   if (!farm) {

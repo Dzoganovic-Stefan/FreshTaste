@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { CatalogProvider } from '@/data/catalog-provider';
 import { StoreProvider } from '@/state/store';
 import { useAppFonts } from '@/theme/use-app-fonts';
 
@@ -15,9 +16,11 @@ export default function RootLayout() {
   }, [ready]);
   if (!ready) return null;
   return (
-    <StoreProvider>
-      <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }} />
-    </StoreProvider>
+    <CatalogProvider>
+      <StoreProvider>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ headerShown: false }} />
+      </StoreProvider>
+    </CatalogProvider>
   );
 }

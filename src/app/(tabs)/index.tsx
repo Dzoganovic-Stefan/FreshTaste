@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { listProducts, nearbyFarms, sampleCatalog } from '@/data/catalog';
+import { listProducts, nearbyFarms } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import { useBuyerLocation } from '@/lib/use-buyer-location';
 import { categories, type CategoryId, colors, fonts, shadow } from '@/theme/tokens';
 import { CategoryTile } from '@/ui/category-tile';
@@ -21,11 +22,12 @@ export default function HomeScreen() {
   const [query, setQuery] = useState('');
   const loc = useBuyerLocation();
   const { dispatch } = useStore();
+  const { catalog } = useCatalog();
 
-  const farms = useMemo(() => nearbyFarms(sampleCatalog, loc.coords), [loc.coords]);
+  const farms = useMemo(() => nearbyFarms(catalog, loc.coords), [catalog, loc.coords]);
   const products = useMemo(
-    () => listProducts(sampleCatalog, loc.coords, { category, query }),
-    [category, query, loc.coords],
+    () => listProducts(catalog, loc.coords, { category, query }),
+    [catalog, category, query, loc.coords],
   );
   const listTitle = category
     ? categories.find((c) => c.id === category)!.label

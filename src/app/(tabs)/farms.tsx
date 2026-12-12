@@ -3,7 +3,8 @@ import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { farmCategories, nearbyFarms, sampleCatalog } from '@/data/catalog';
+import { farmCategories, nearbyFarms } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import { formatKm } from '@/lib/format';
 import { useBuyerLocation } from '@/lib/use-buyer-location';
 import { categories, colors, fonts, radii, shadow } from '@/theme/tokens';
@@ -15,7 +16,8 @@ import { Body, Heading } from '@/ui/text';
 
 export default function FarmsScreen() {
   const loc = useBuyerLocation();
-  const farms = useMemo(() => nearbyFarms(sampleCatalog, loc.coords), [loc.coords]);
+  const { catalog } = useCatalog();
+  const farms = useMemo(() => nearbyFarms(catalog, loc.coords), [catalog, loc.coords]);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -41,7 +43,7 @@ export default function FarmsScreen() {
                 {f.town} · {formatKm(f.distanceKm)}
               </Text>
               <View style={styles.cats}>
-                {farmCategories(sampleCatalog, f.id).map((id) => {
+                {farmCategories(catalog, f.id).map((id) => {
                   const c = categories.find((x) => x.id === id)!;
                   return (
                     <View key={id} style={[styles.cat, { backgroundColor: c.tint }]}>

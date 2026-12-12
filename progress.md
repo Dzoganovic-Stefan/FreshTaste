@@ -25,10 +25,14 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - 2026-12-11: Pickup = weekly window per farm (days + hours); buyer picks one of the next 3 pickup days per farm; today only if ≥1 h left. Orders split per farm, status starts 'pending'.
 - 2026-12-11: Cart and orders live in React context (src/state/store.tsx), lost on restart until Supabase.
 
+- 2026-12-12: Option A: farms/products read from Supabase now; cart and orders stay in memory until login (step 4). `public.place_orders()` and RLS exist and are tested but no screen calls them yet.
+- 2026-12-12: Clients cannot INSERT orders/order_items; only `place_orders(lines, pickup_dates)` can, so prices and totals always come from `products`. Demo farms have owner_id null.
+- 2026-12-12: A failed catalog request shows an error with retry; it never falls back to sample data.
+
 ## Open issues
 
 - Payment-at-pickup, multi-farm cart split, buyer location method
 
 ## Next action
 
-- Merge PR #5. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Next without keys: step 7 seller product form UI (photo picker) or step 4 auth UI; both need Supabase to be real.
+- Merge PR for step 3. Then step 4 (login, roles) and wire orders to `place_orders` (store.tsx + orders screen read from `orders`/`order_items`). Enable email auth / redirect URLs in the Supabase dashboard first. Step 7 needs a storage bucket policy.

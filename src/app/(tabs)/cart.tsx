@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { sampleCatalog } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate, nextPickupDates } from '@/lib/pickup';
 import { groupCart } from '@/state/cart-logic';
@@ -17,7 +17,8 @@ import { Body, Heading } from '@/ui/text';
 
 export default function CartScreen() {
   const { cart, dispatch, placeOrders } = useStore();
-  const groups = useMemo(() => groupCart(cart, sampleCatalog), [cart]);
+  const { catalog } = useCatalog();
+  const groups = useMemo(() => groupCart(cart, catalog), [cart, catalog]);
   const [dates, setDates] = useState<Record<string, string | undefined>>({});
   const total = groups.reduce((s, g) => s + g.subtotalCents, 0);
   const missing = groups.filter((g) => !dates[g.farm.id]).length;
