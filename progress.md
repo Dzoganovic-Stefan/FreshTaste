@@ -4,10 +4,10 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Plan
 
-- Done: steps 1, 2, 5 merged to main (PR #1–#3). Step 1 confirmed on Stefan's phone (Expo Go).
-- Done: step 6 farms list + farm page + phone location (branch step-6-farms, PR #4)
+- Done: steps 1, 2, 5, 6 merged to main (PR #1–#4). Step 1 confirmed on Stefan's phone.
+- Done: step 8 cart + pickup + orders on sample data, in-memory (branch step-8-cart, PR #5)
 - Running: —
-- Blocked: step 3 (Supabase) waits for project URL + anon key from Stefan
+- Blocked: step 3 (Supabase) waits for project URL + anon key from Stefan; steps 5/6/8 need re-verification on real data after it
 
 ## Outputs
 
@@ -22,10 +22,13 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 - 2026-12-10: Category labels in Serbian (Povrće, Voće, Mliječni, Jaja, Med, Pekara); fonts via @expo-google-fonts; icons via react-native-svg, copied from mockup SVGs
 
+- 2026-12-11: Pickup = weekly window per farm (days + hours); buyer picks one of the next 3 pickup days per farm; today only if ≥1 h left. Orders split per farm, status starts 'pending'.
+- 2026-12-11: Cart and orders live in React context (src/state/store.tsx), lost on restart until Supabase.
+
 ## Open issues
 
 - Payment-at-pickup, multi-farm cart split, buyer location method
 
 ## Next action
 
-- Merge PR #4. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Next without keys: step 8 cart + pickup on sample data (local state), or step 4 auth UI.
+- Merge PR #5. Step 3 (Supabase schema) needs Supabase project URL + anon key from Stefan. Next without keys: step 7 seller product form UI (photo picker) or step 4 auth UI; both need Supabase to be real.

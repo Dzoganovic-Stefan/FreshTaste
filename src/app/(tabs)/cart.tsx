@@ -1,5 +1,191 @@
-import { ComingSoon } from '@/ui/coming-soon';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { sampleCatalog } from '@/data/catalog';
+import { formatEur } from '@/lib/format';
+import { formatPickupDate, nextPickupDates } from '@/lib/pickup';
+import { groupCart } from '@/state/cart-logic';
+import { useStore } from '@/state/store';
+import { colors, fonts, radii, shadow } from '@/theme/tokens';
+import { Button } from '@/ui/button';
+import { FarmIcon } from '@/ui/farm-icon';
+import { NavIcon } from '@/ui/nav-icon';
+import { Squish } from '@/ui/squish';
+import { Body, Heading } from '@/ui/text';
 
 export default function CartScreen() {
-  return <ComingSoon title="Korpa" icon="basket" step="korak 8" />;
+  const { cart, dispatch, placeOrders } = useStore();
+  const groups = useMemo(() => groupCart(cart, sampleCatalog), [cart]);
+  const [dates, setDates] = useState<Record<string, string | undefined>>({});
+  const total = groups.reduce((s, g) => s + g.subtotalCents, 0);
+  const missing = groups.filter((g) => !dates[g.farm.id]).length;
+
+  if (groups.length === 0) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.empty]}>
+        <FarmIcon name="basket" size={64} />
+        <Heading size={30}>Korpa je prazna</Heading>
+        <Body muted>Dodaj proizvode sa farmi u blizini.</Body>
+        <Button label="Pogledaj proizvode" onPress={() => router.navigate('/')} />
+      </SafeAreaView>
+    );
+  }
+
+  const order = () => {
+    placeOrders(dates);
+    setDates({});
+    router.push('/orders');
+  };
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Heading size={30}>Korpa</Heading>
+        <Body muted>
+          {groups.length === 1
+            ? 'Preuzimaš na jednoj farmi.'
+            : `Preuzimaš na ${groups.length} farme, svaka dobija svoju narudžbu.`}
+        </Body>
+
+        {groups.map((g) => (
+          <View key={g.farm.id} style={styles.group}>
+            <Text style={styles.farmName}>{g.farm.name}</Text>
+            {g.items.map((i) => (
+              <View key={i.product.id} style={styles.line}>
+                <View style={styles.lineInfo}>
+                  <Text style={styles.itemName}>{i.product.name}</Text>
+                  <Text style={styles.itemMeta}>
+                    {formatEur(i.product.priceCents)} / {i.product.unit}
+                  </Text>
+                </View>
+                <View style={styles.stepper}>
+                  <Squish
+                    accessibilityRole="button"
+                    accessibilityLabel={`Manje: ${i.product.name}`}
+                    onPress={() =>
+                      dispatch({ type: 'setQty', productId: i.product.id, qty: i.qty - 1 })
+                    }
+                    style={styles.stepBtn}
+                  >
+                    <NavIcon name="minus" color={colors.ink} size={18} />
+                  </Squish>
+                  <Text style={styles.qty} accessibilityLabel={`Količina: ${i.qty}`}>
+                    {i.qty}
+                  </Text>
+                  <Squish
+                    accessibilityRole="button"
+                    accessibilityLabel={`Više: ${i.product.name}`}
+                    onPress={() => dispatch({ type: 'add', productId: i.product.id })}
+                    style={styles.stepBtn}
+                  >
+                    <NavIcon name="plus" color={colors.ink} size={18} />
+                  </Squish>
+                </View>
+                <Text style={styles.lineTotal}>{formatEur(i.lineCents)}</Text>
+              </View>
+            ))}
+
+            <Text style={styles.pickLabel}>Preuzimanje · {g.farm.pickupAddress}</Text>
+            <View style={styles.chips}>
+              {nextPickupDates(g.farm.pickup, new Date()).map((d) => {
+                const selected = dates[g.farm.id] === d;
+                return (
+                  <Squish
+                    key={d}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${g.farm.name}: ${formatPickupDate(d)}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => setDates((s) => ({ ...s, [g.farm.id]: d }))}
+                    style={[styles.chip, selected && styles.chipOn]}
+                  >
+                    <Text style={styles.chipText}>{formatPickupDate(d)}</Text>
+                  </Squish>
+                );
+              })}
+            </View>
+            <Text style={styles.hours}>
+              {g.farm.pickupHours} · ukupno {formatEur(g.subtotalCents)}
+            </Text>
+          </View>
+        ))}
+
+        <View style={styles.summary}>
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>Ukupno</Text>
+            <Text style={styles.total}>{formatEur(total)}</Text>
+          </View>
+          <Body muted style={styles.small}>
+            Plaćaš gotovinom ili karticom pri preuzimanju.
+          </Body>
+          <Button
+            label={missing > 0 ? 'Izaberi termin preuzimanja' : 'Naruči'}
+            disabled={missing > 0}
+            onPress={order}
+          />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.cream },
+  empty: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
+  content: { padding: 20, gap: 14, paddingBottom: 120 },
+  group: {
+    backgroundColor: colors.white,
+    borderRadius: radii.card,
+    padding: 16,
+    gap: 10,
+    ...shadow.soft,
+  },
+  farmName: { fontFamily: fonts.heading, fontSize: 18, color: colors.ink },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  lineInfo: { flex: 1 },
+  itemName: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.ink },
+  itemMeta: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: colors.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qty: { fontFamily: fonts.bodyBlack, fontSize: 15, minWidth: 20, textAlign: 'center' },
+  lineTotal: {
+    fontFamily: fonts.bodyBlack,
+    fontSize: 14,
+    color: colors.ink,
+    minWidth: 64,
+    textAlign: 'right',
+  },
+  pickLabel: { fontFamily: fonts.bodyBlack, fontSize: 13, color: colors.ink, marginTop: 4 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 14,
+    height: 40,
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: colors.cream,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  chipOn: { backgroundColor: colors.mint, borderColor: colors.deepGreen },
+  chipText: { fontFamily: fonts.bodyBlack, fontSize: 13, color: colors.ink },
+  hours: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
+  summary: {
+    backgroundColor: colors.white,
+    borderRadius: radii.card,
+    padding: 16,
+    gap: 10,
+    ...shadow.soft,
+  },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  totalLabel: { fontFamily: fonts.heading, fontSize: 22, color: colors.ink },
+  total: { fontFamily: fonts.heading, fontSize: 30, color: colors.ink },
+  small: { fontSize: 13 },
+});

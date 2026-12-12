@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { formatKm } from '@/lib/format';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
 
+import { NavIcon } from './nav-icon';
 import { PriceSticker } from './price-sticker';
 import { Tag } from './tag';
 import { Squish } from './squish';
@@ -17,6 +18,8 @@ export type ProductCardProps = {
   stickerColor?: string;
   soldOut?: boolean;
   onPress?: () => void;
+  /** Shows a + button that adds the product to the cart. */
+  onAdd?: () => void;
 };
 
 export function ProductCard(p: ProductCardProps) {
@@ -38,6 +41,18 @@ export function ProductCard(p: ProductCardProps) {
         <View style={styles.sticker}>
           <PriceSticker cents={p.priceCents} color={p.stickerColor} />
         </View>
+        {p.onAdd && !p.soldOut && (
+          <View style={styles.add}>
+            <Squish
+              accessibilityRole="button"
+              accessibilityLabel={`Dodaj u korpu: ${p.name}`}
+              onPress={p.onAdd}
+              style={styles.addBtn}
+            >
+              <NavIcon name="plus" color={colors.ink} size={20} />
+            </Squish>
+          </View>
+        )}
         {p.soldOut && (
           <View style={styles.soldOutTag}>
             <Tag label="Rasprodato" color={colors.white} />
@@ -65,6 +80,16 @@ const styles = StyleSheet.create({
     ...shadow.soft,
   },
   soldOut: { opacity: 0.6 },
+  add: { position: 'absolute', top: 6, right: 6 },
+  addBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.leaf,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow.soft,
+  },
   soldOutTag: { position: 'absolute', top: 6, right: 6 },
   photoWrap: { height: 112 },
   photo: { ...StyleSheet.absoluteFill, borderRadius: 18 },

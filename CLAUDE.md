@@ -47,4 +47,6 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - Tab screens stay mounted on web, so e2e selectors can match hidden copies: add `.filter({ visible: true })` or a more specific name.
 - When sample data changes, update test expectations to the new data; never loosen the assertion.
 - `jest/setup.ts` mocks expo-location as denied; override per test with `jest.mocked(...).mockResolvedValueOnce`.
+- Screen tests render through `renderApp` from src/test-utils.tsx (wraps StoreProvider; pass `initialCart` to preload).
+- In e2e, stack screens (farm page, orders) cover the tab bar: go back before clicking a tab.
 - TypeScript 6 needs `"types": ["jest"]` in tsconfig for test globals.

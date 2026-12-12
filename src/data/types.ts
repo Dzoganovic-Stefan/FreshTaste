@@ -10,8 +10,12 @@ export type Farm = {
   coverUrl: string | null;
   description: string;
   pickupAddress: string;
-  pickupHours: string; // e.g. "Sub 8–13"
+  pickupHours: string; // display label, e.g. "Sub 8–13"
+  pickup: PickupWindow;
 };
+
+/** Weekly pickup window. days: 0 = Sunday … 6 = Saturday; hours in local time. */
+export type PickupWindow = { days: number[]; fromHour: number; toHour: number };
 
 export type Product = {
   id: string;
@@ -26,3 +30,17 @@ export type Product = {
 
 /** Product joined with its farm and distance from the buyer, ready for cards. */
 export type ProductListing = Product & { farmName: string; distanceKm: number };
+
+export type CartLine = { productId: string; qty: number };
+
+export type OrderStatus = 'pending' | 'confirmed' | 'ready' | 'picked_up' | 'cancelled';
+
+export type Order = {
+  id: string;
+  farmId: string;
+  lines: { productId: string; name: string; unit: string; qty: number; priceCents: number }[];
+  totalCents: number;
+  pickupDate: string; // YYYY-MM-DD
+  status: OrderStatus;
+  createdAt: string; // ISO
+};

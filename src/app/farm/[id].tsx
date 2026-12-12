@@ -12,6 +12,7 @@ import { FarmIcon } from '@/ui/farm-icon';
 import { IconButton } from '@/ui/icon-button';
 import { NavIcon } from '@/ui/nav-icon';
 import { ProductCard } from '@/ui/product-card';
+import { useStore } from '@/state/store';
 import { Body, Heading } from '@/ui/text';
 
 const stickerColors = [colors.sunny, colors.bubblegum, colors.sky];
@@ -19,6 +20,7 @@ const stickerColors = [colors.sunny, colors.bubblegum, colors.sky];
 export default function FarmScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const loc = useBuyerLocation();
+  const { dispatch } = useStore();
   const farm = farmDetail(sampleCatalog, id, loc.coords);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/farms'));
 
@@ -78,6 +80,7 @@ export default function FarmScreen() {
                   photoUrl={p.photoUrl}
                   soldOut={!p.inStock}
                   stickerColor={stickerColors[i % stickerColors.length]}
+                  onAdd={() => dispatch({ type: 'add', productId: p.id })}
                 />
               </View>
             ))}

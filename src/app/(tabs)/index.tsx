@@ -10,6 +10,7 @@ import { CategoryTile } from '@/ui/category-tile';
 import { FarmAvatar } from '@/ui/farm-avatar';
 import { NavIcon } from '@/ui/nav-icon';
 import { ProductCard } from '@/ui/product-card';
+import { useStore } from '@/state/store';
 import { Squish } from '@/ui/squish';
 import { Body, Heading } from '@/ui/text';
 
@@ -19,6 +20,7 @@ export default function HomeScreen() {
   const [category, setCategory] = useState<CategoryId | undefined>();
   const [query, setQuery] = useState('');
   const loc = useBuyerLocation();
+  const { dispatch } = useStore();
 
   const farms = useMemo(() => nearbyFarms(sampleCatalog, loc.coords), [loc.coords]);
   const products = useMemo(
@@ -111,6 +113,7 @@ export default function HomeScreen() {
                   priceCents={p.priceCents}
                   photoUrl={p.photoUrl}
                   stickerColor={stickerColors[i % stickerColors.length]}
+                  onAdd={() => dispatch({ type: 'add', productId: p.id })}
                 />
               </View>
             ))}

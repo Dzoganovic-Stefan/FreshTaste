@@ -1,5 +1,7 @@
 import { Tabs } from 'expo-router';
 
+import { cartCount } from '@/state/cart-logic';
+import { useStore } from '@/state/store';
 import { colors, fonts } from '@/theme/tokens';
 import { NavIcon, type NavIconName } from '@/ui/nav-icon';
 
@@ -11,6 +13,7 @@ const tabs: { name: string; title: string; icon: NavIconName }[] = [
 ];
 
 export default function TabLayout() {
+  const count = cartCount(useStore().cart);
   return (
     <Tabs
       screenOptions={{
@@ -40,6 +43,12 @@ export default function TabLayout() {
           name={t.name}
           options={{
             title: t.title,
+            tabBarBadge: t.name === 'cart' && count > 0 ? count : undefined,
+            tabBarBadgeStyle: {
+              backgroundColor: colors.bubblegum,
+              color: colors.ink,
+              fontFamily: fonts.bodyBlack,
+            },
             tabBarIcon: ({ color }) => <NavIcon name={t.icon} color={color} />,
           }}
         />
