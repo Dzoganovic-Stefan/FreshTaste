@@ -61,3 +61,4 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - Tests: `renderApp(ui, cart, { client, user, profile, persistCart })` wraps catalog + auth + store. Use `fakeClient()` and the `buyer`/`seller` fixtures from src/test-supabase.ts; `AsyncStorage` and `expo-linking` are mocked in jest/setup.ts.
 - Magic-link and OTP emails cannot be received in automation: e2e intercepts `**/auth/v1/otp*`; the real click is checked by hand with docs/step4-manual-check.md.
 - Orders never come from the client: signed in = `place_orders` RPC, then re-read `orders` (RLS). Without Supabase keys orders stay in memory.
+- lint-staged must list every file type that `format:check` covers. `supabase/config.jsonc` slipped through because the glob was `*.{json,md,yml}`; it is now `*.{json,jsonc,md,yml}`. When adding a new tracked file type, add it to lint-staged too.

@@ -5,9 +5,14 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 ## Plan
 
 - Done: steps 1, 2, 5, 6 merged to main (PR #1–#4). Step 1 confirmed on Stefan's phone.
-- Done: step 8 cart + pickup + orders on sample data, in-memory (branch step-8-cart, PR #5)
+- Done: step 8 cart + pickup + orders on sample data, in-memory (merged, PR #5). With the database it is unresolved (see step 4).
+- Done on branch, not merged: step 3 (`step-3-supabase`): schema, RLS, `place_orders`, seed applied to Stefan's project `fresh_taste`; checks.md `pass`. Branch also fixes `format:check` (config.jsonc formatted, lint-staged covers .jsonc).
+- Done on branch, not merged: step 4 (`step-4-auth`, contains step 3). Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
 - Running: —
-- Blocked: step 3 (Supabase) waits for project URL + anon key from Stefan; steps 5/6/8 need re-verification on real data after it
+- Blocked: nothing. Step 4 waits for Stefan's manual check. Merge order: step-3-supabase, then step-4-auth. Stefan merges, not Claude.
+- Not started: 7a Moja farma, 7 Moji proizvodi, 9 seller orders, 10 push + counter, 10a account deletion, 11 final check.
+- Status snapshot of 2026-12-27: docs/status.md and docs/status-map.html (written before the preparation for merging; where they say `npm run check` fails or app.json is uncommitted, that is fixed on step-4-auth).
+- 2026-12-27: `npm run check` exit 0 on step-3-supabase (13 suites, 55 tests) and on step-4-auth (17 suites, 103 tests).
 
 ## Outputs
 
@@ -34,10 +39,20 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - 2026-12-12: Cart is kept in AsyncStorage (the magic link may open a fresh app/tab).
 - 2026-12-12: Step 10 recorded in plan.md/checks.md: push notification + new-orders counter for sellers (not started); final check is now step 11.
 
+- 2026-12-27: Stefan confirmed the four decisions in plan.md: no store release in the MVP, payment at pickup (cash or card), cart split into one order per farm, buyer location by phone permission or manual city. Manual city entry is not built yet (fallback is Podgorica).
+- 2026-12-27: plan.md gets step 7a "Moja farma" (before 7) and step 10a "Brisanje naloga" (before the final check), numbered so that 7–11 keep their numbers.
+- 2026-12-27: Account deletion. Seller: their farm and products are hidden from buyers (not deleted), buyer names are removed from old orders. Buyer: profile deleted, buyer name removed from old orders. It runs on the server (Edge Function), so deploying it needs Stefan's OK.
+- 2026-12-27: Before the pilot, demo farms without an owner (`owner_id is null`) must be removed from the real database (needs Stefan's OK).
+- 2026-12-27: app.json committed with EAS projectId, owner `dzoganovics` and foreground-only Android location permissions (ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION). Package id `me.freshtaste.app` unchanged. No background location. `extra.router.asyncRoutes.web` from the working copy was not committed (not agreed).
+
 ## Open issues
 
-- Payment-at-pickup, multi-farm cart split, buyer location method
+- Manual city entry for buyer location is not built.
+- Step 4 manual check (real email link and code on web and phone) not done.
+- Seller-only pages cannot be tested until steps 7a, 7 and 9 exist.
+- `.env.example` in Stefan's working copy contains the real Supabase URL and publishable key; it is not committed. Keep it that way, or move the values to `.env`.
 
 ## Next action
 
-- Stefan: run docs/step4-manual-check.md, check Supabase Authentication settings (README) and that both the Magic Link and Confirm signup email templates contain {{ .Token }}. Then merge PR step 3, then step 4. Next build: step 7 seller products (needs storage bucket policy) or step 9 seller orders (then step 10 notifications).
+- Stefan: run docs/step4-manual-check.md and report the result, after checking Supabase Authentication settings (README) and that both the Magic Link and Confirm signup email templates contain {{ .Token }}. Then merge PR step 3, then step 4.
+- Next build: step 7a Moja farma, then step 7 seller products (needs a storage bucket and policy: ask Stefan before writing to the hosted project), then 9, 10, 10a, 11.
