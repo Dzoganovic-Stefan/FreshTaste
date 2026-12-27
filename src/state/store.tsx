@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useState } from 'react';
 
-import { sampleCatalog } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import type { CartLine, Order } from '@/data/types';
 
 import { buildOrders, type CartAction, cartReducer, groupCart } from './cart-logic';
@@ -18,7 +18,10 @@ const StoreContext = createContext<Store | null>(null);
 let seq = 0;
 const newId = () => `ord-${Date.now().toString(36)}-${++seq}`;
 
-/** In-memory cart and orders until Supabase (plan step 3) stores orders server-side. */
+/**
+ * In-memory cart and orders. Orders move to Supabase (public.place_orders) together with login
+ * (plan step 4): the database function exists, but placing orders needs a signed-in user.
+ */
 export function StoreProvider({
   children,
   initialCart = [],
@@ -26,17 +29,18 @@ export function StoreProvider({
   children: React.ReactNode;
   initialCart?: CartLine[];
 }) {
+  const { catalog } = useCatalog();
   const [cart, dispatch] = useReducer(cartReducer, initialCart);
   const [orders, setOrders] = useState<Order[]>([]);
 
   const placeOrders = useCallback(
     (pickupDates: Record<string, string | undefined>) => {
-      const created = buildOrders(groupCart(cart, sampleCatalog), pickupDates, new Date(), newId);
+      const created = buildOrders(groupCart(cart, catalog), pickupDates, new Date(), newId);
       setOrders((o) => [...created, ...o]);
       dispatch({ type: 'clear' });
       return created;
     },
-    [cart],
+    [cart, catalog],
   );
 
   const value = useMemo(

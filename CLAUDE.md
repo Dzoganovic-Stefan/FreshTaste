@@ -50,3 +50,9 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - Screen tests render through `renderApp` from src/test-utils.tsx (wraps StoreProvider; pass `initialCart` to preload).
 - In e2e, stack screens (farm page, orders) cover the tab bar: go back before clicking a tab.
 - TypeScript 6 needs `"types": ["jest"]` in tsconfig for test globals.
+- Supabase CLI runs through `npx supabase ...` (also inside npm scripts). Writes to the hosted project need Stefan's OK each time (CLAUDE.md permissions); `--yes` is only for commands he approved.
+- Clients never INSERT orders/order_items: only `public.place_orders()` does (prices come from `products`). New order features go through that function.
+- Sample data is used only when Supabase keys are missing/invalid, never after a failed request. Tests must not create a real client (jest/setup.ts throws): pass a fake.
+- `npm run e2e` blanks the Supabase env so it stays on sample data; use `npm run e2e:live` for the real project. On Windows set `CHROME_PATH` (Edge works).
+- A stale generated `.expo/types/router.d.ts` makes `typecheck` fail on routes that exist; it is gitignored, delete it and let Expo regenerate.
+- When migrations change, update supabase/seed.sql and `src/__tests__/db-parity.test.ts` expectations together; run `npm run db:test` before opening the PR.

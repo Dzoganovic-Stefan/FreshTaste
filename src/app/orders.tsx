@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { sampleCatalog } from '@/data/catalog';
+import { useCatalog } from '@/data/catalog-provider';
 import type { OrderStatus } from '@/data/types';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate } from '@/lib/pickup';
@@ -23,6 +23,7 @@ export const statusLabel: Record<OrderStatus, { label: string; color: string }> 
 
 export default function OrdersScreen() {
   const { orders } = useStore();
+  const { catalog } = useCatalog();
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -34,7 +35,8 @@ export default function OrdersScreen() {
         </View>
         {orders.length === 0 && <Body muted>Još nemaš narudžbi.</Body>}
         {orders.map((o) => {
-          const farm = sampleCatalog.farms.find((f) => f.id === o.farmId)!;
+          const farm = catalog.farms.find((f) => f.id === o.farmId);
+          if (!farm) return null;
           const s = statusLabel[o.status];
           return (
             <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farm.name}`}>
