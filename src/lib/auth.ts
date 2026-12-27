@@ -41,6 +41,10 @@ export function authErrorMessage(e: AuthErrorLike): string {
   if (m.includes('code verifier')) {
     return 'Link je otvoren na drugom uređaju ili pregledaču nego što je tražen. Otvori ga tamo gdje si se prijavljivao ili unesi kod iz emaila.';
   }
+  if (m.includes('api key')) {
+    return 'Aplikacija nema ispravan Supabase ključ. Provjeri .env i pokreni je ponovo.';
+  }
+  if (e.code === 'email_address_invalid') return 'Upiši ispravan email.';
   if (e.code === 'otp_expired' || m.includes('expired') || m.includes('invalid')) {
     return 'Kod ili link nije ispravan ili je istekao. Zatraži novi.';
   }

@@ -1,4 +1,4 @@
-# Korak 4: ručna provjera prijave (traje oko 10 minuta)
+# Korak 4: ručna provjera prijave (oko 5 emailova, podijeli na nekoliko sati)
 
 Ovo ne može da se automatizuje, jer treba stvarno sanduče. Prije početka u Supabase panelu
 (Authentication) moraju biti podešeni Site URL, Redirect URLs i šabloni, vidi README, dio "Prijava".
@@ -19,7 +19,7 @@ Pokretanje: `npm start`, pa `w` za web ili skeniraj QR kod u Expo Go.
 6. Dodaj proizvode iz dvije različite farme u korpu, zatvori tab i otvori aplikaciju ponovo: korpa je sačuvana.
 7. Tab **Korpa** → izaberi termin za svaku farmu → **Naruči**. Otvara se **Moje narudžbe** sa dvije narudžbe (po jedna za farmu), status "Čeka potvrdu farme", ukupno tačno.
 8. Table Editor → `orders` i `order_items`: dva reda u `orders` i stavke sa cijenama iz `products`.
-9. Nalog → **Odjavi se**. Moje narudžbe traži prijavu. Korpa pokazuje "Prijavi se da naručiš".
+9. Nalog → **Odjavi se**. Moje narudžbe traži prijavu. Dodaj neki proizvod (korpa je prazna poslije narudžbe): Korpa pokazuje "Prijavi se da naručiš".
 
 ## C. Prijava postojećeg naloga, kod i povratak u korpu
 

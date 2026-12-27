@@ -121,6 +121,11 @@ it.each([
   [{ message: 'Email rate limit exceeded' }, 'Previše pokušaja'],
   [{ message: 'Token has expired or is invalid', code: 'otp_expired' }, 'istekao'],
   [{ message: 'PKCE code verifier not found in storage' }, 'drugom uređaju'],
+  [{ message: 'Invalid API key' }, 'Supabase ključ'],
+  [
+    { message: 'Email address "a@b.c" is invalid', code: 'email_address_invalid' },
+    'ispravan email',
+  ],
   [{ message: 'boom' }, 'Prijava nije uspjela'],
 ])('maps %j to a Serbian message', (err, part) => {
   expect(authErrorMessage(err)).toContain(part);

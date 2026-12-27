@@ -6,10 +6,11 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 - Done: steps 1, 2, 5, 6 merged to main (PR #1–#4). Step 1 confirmed on Stefan's phone.
 - Done: step 8 cart + pickup + orders on sample data, in-memory (merged, PR #5). With the database it is unresolved (see step 4).
-- Done on branch, not merged: step 3 (`step-3-supabase`): schema, RLS, `place_orders`, seed applied to Stefan's project `fresh_taste`; checks.md `pass`. Branch also fixes `format:check` (config.jsonc formatted, lint-staged covers .jsonc).
-- Done on branch, not merged: step 4 (`step-4-auth`, contains step 3). Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
+- Done: step 3, merged 2026-12-27 (PR #6): schema, RLS, `place_orders`, seed applied to Stefan's project `fresh_taste`; checks.md `pass`. Branch also fixes `format:check` (config.jsonc formatted, lint-staged covers .jsonc).
+- Step 4 merged 2026-12-27 (PR #7), before the manual check. Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
 - Running: —
-- Blocked: nothing. Step 4 waits for Stefan's manual check. Merge order: step-3-supabase, then step-4-auth. Stefan merges, not Claude.
+- Blocked: nothing. Step 4 waits for Stefan's manual check. Stefan merges, not Claude.
+- Before the pilot (needs a migration, so Stefan's OK): `place_orders` must reject sellers and must not create a second order when the app retries after a lost response.
 - Not started: 7a Moja farma, 7 Moji proizvodi, 9 seller orders, 10 push + counter, 10a account deletion, 11 final check.
 - Status snapshot of 2026-12-27: docs/status.md and docs/status-map.html (written before the preparation for merging; where they say `npm run check` fails or app.json is uncommitted, that is fixed on step-4-auth).
 - 2026-12-27: `npm run check` exit 0 on step-3-supabase (13 suites, 55 tests) and on step-4-auth (17 suites, 103 tests).
@@ -54,5 +55,5 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Next action
 
-- Stefan: run docs/step4-manual-check.md and report the result, after checking Supabase Authentication settings (README) and that both the Magic Link and Confirm signup email templates contain {{ .Token }}. Then merge PR step 3, then step 4.
+- Stefan: run docs/step4-manual-check.md and report the result, after checking Supabase Authentication settings (README) and that both the Magic Link and Confirm signup email templates contain {{ .Token }}.
 - Next build: step 7a Moja farma, then step 7 seller products (needs a storage bucket and policy: ask Stefan before writing to the hosted project), then 9, 10, 10a, 11.

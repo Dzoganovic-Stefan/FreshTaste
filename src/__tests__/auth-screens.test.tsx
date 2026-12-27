@@ -3,9 +3,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
 
 import AccountScreen from '@/app/(tabs)/account';
+import CartScreen from '@/app/(tabs)/cart';
 import AuthCallbackScreen from '@/app/auth/callback';
 import LoginScreen from '@/app/login';
+import { sampleCatalog } from '@/data/catalog';
+import { CatalogProvider } from '@/data/catalog-provider';
 import { AuthProvider, useAuth } from '@/state/auth';
+import { StoreProvider } from '@/state/store';
 import { buyer, fakeClient, seller } from '@/test-supabase';
 import { renderApp } from '@/test-utils';
 
@@ -195,6 +199,58 @@ describe('AuthProvider session', () => {
       <Text>{!ready ? 'učitavam' : user ? `${user.email} · ${profile?.role}` : 'odjavljen'}</Text>
     );
   }
+
+  it('a failed profile load shows an error with a retry, instead of an unknown role', async () => {
+    let emit!: (event: string, session: unknown) => void;
+    const result: Parameters<typeof fakeClient>[0] = {
+      profile: { data: null, error: { message: 'Network request failed' } },
+      auth: {
+        onAuthStateChange: jest.fn((cb: typeof emit) => {
+          emit = cb;
+          return { data: { subscription: { unsubscribe: jest.fn() } } };
+        }),
+      },
+    };
+    const { client } = fakeClient(result);
+    jest.useFakeTimers();
+    try {
+      await render(
+        <AuthProvider client={client}>
+          <CatalogProvider initialCatalog={sampleCatalog}>
+            <StoreProvider initialCart={[{ productId: sampleCatalog.products[0].id, qty: 1 }]}>
+              <AccountScreen />
+              <CartScreen />
+            </StoreProvider>
+          </CatalogProvider>
+        </AuthProvider>,
+      );
+      await act(async () => {
+        emit('INITIAL_SESSION', { user: { id: 'u1', email: 'marko@primjer.me' } });
+        await jest.runAllTimersAsync();
+      });
+      expect(screen.getAllByText(/Ne mogu da učitam tvoj profil/)).toHaveLength(2);
+      const retry = screen.getAllByRole('button', { name: 'Učitaj profil' });
+      expect(retry).toHaveLength(2); // account and cart: ordering is blocked while the role is unknown
+
+      result.profile = { data: { id: 'u1', role: 'seller', display_name: 'Marko' }, error: null };
+      await fireEvent.press(retry[0]);
+      await act(async () => {
+        await jest.runAllTimersAsync();
+      });
+      expect(screen.queryByText(/Ne mogu da učitam tvoj profil/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Prodavci ne mogu naručivati' })).toBeTruthy();
+
+      // A later failed refresh keeps the profile that is already known.
+      result.profile = { data: null, error: { message: 'Network request failed' } };
+      await act(async () => {
+        emit('SIGNED_IN', { user: { id: 'u1', email: 'marko@primjer.me' } });
+        await jest.runAllTimersAsync();
+      });
+      expect(screen.getByText('Prodavac')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('loads the profile of the signed-in user, and clears it on sign-out', async () => {
     let emit!: (event: string, session: unknown) => void;

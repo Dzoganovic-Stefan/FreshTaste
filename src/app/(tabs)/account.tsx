@@ -16,7 +16,7 @@ const login = (mode: 'login' | 'register') =>
 
 export default function AccountScreen() {
   const { orders, ordersStatus } = useStore();
-  const { client, user, profile, ready, signOut } = useAuth();
+  const { client, user, profile, profileError, ready, signOut, reloadProfile } = useAuth();
   const ordersLabel =
     ordersStatus === 'ready' || ordersStatus === 'idle'
       ? `Moje narudžbe (${orders.length})`
@@ -57,6 +57,14 @@ export default function AccountScreen() {
                 )}
               </View>
             </View>
+            {profileError && (
+              <>
+                <Body muted style={styles.center}>
+                  Ne mogu da učitam tvoj profil. Provjeri internet vezu i pokušaj ponovo.
+                </Body>
+                <Button label="Učitaj profil" onPress={() => void reloadProfile()} />
+              </>
+            )}
             {profile?.role === 'seller' && (
               <Body muted style={styles.center}>
                 Dodavanje proizvoda i narudžbe za tvoju farmu dolaze u narednim koracima.
