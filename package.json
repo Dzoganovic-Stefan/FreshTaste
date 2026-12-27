@@ -86,7 +86,7 @@
       "eslint --max-warnings 0 --fix",
       "prettier --write"
     ],
-    "*.{json,md,yml}": [
+    "*.{json,jsonc,md,yml}": [
       "prettier --write"
     ]
   }
