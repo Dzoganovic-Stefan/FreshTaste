@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCatalog } from '@/data/catalog-provider';
 import type { OrderStatus } from '@/data/types';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate } from '@/lib/pickup';
+import { useAuth } from '@/state/auth';
 import { useStore } from '@/state/store';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
 import { Button } from '@/ui/button';
@@ -22,18 +23,45 @@ export const statusLabel: Record<OrderStatus, { label: string; color: string }> 
 };
 
 export default function OrdersScreen() {
-  const { orders } = useStore();
+  const { orders, ordersStatus, refreshOrders } = useStore();
+  const { client, user, ready } = useAuth();
   const { catalog } = useCatalog();
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          ordersStatus === 'idle' ? undefined : (
+            <RefreshControl refreshing={ordersStatus === 'loading'} onRefresh={refreshOrders} />
+          )
+        }
+      >
         <View style={styles.head}>
           <IconButton icon="back" label="Nazad" onPress={back} />
-          <Heading size={30}>Narudžbe</Heading>
+          <Heading size={30}>Moje narudžbe</Heading>
         </View>
-        {orders.length === 0 && <Body muted>Još nemaš narudžbi.</Body>}
+        {client && ready && !user && (
+          <>
+            <Body muted>Prijavi se da vidiš svoje narudžbe.</Body>
+            <Button
+              label="Prijavi se"
+              onPress={() => router.push({ pathname: '/login', params: { next: '/orders' } })}
+            />
+          </>
+        )}
+        {ordersStatus === 'loading' && <Body muted>Učitavam narudžbe…</Body>}
+        {ordersStatus === 'error' && (
+          <>
+            <Body muted>Ne mogu da učitam narudžbe. Provjeri vezu i pokušaj ponovo.</Body>
+            <Button label="Pokušaj ponovo" onPress={refreshOrders} />
+          </>
+        )}
+        {orders.length === 0 &&
+          (ordersStatus === 'idle' || ordersStatus === 'ready') &&
+          user !== null && <Body muted>Još nemaš narudžbi.</Body>}
+        {orders.length === 0 && !client && <Body muted>Još nemaš narudžbi.</Body>}
         {orders.map((o) => {
           const farm = catalog.farms.find((f) => f.id === o.farmId);
           if (!farm) return null;

@@ -117,7 +117,7 @@ async function main() {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-cart-390.png') });
     await page.getByRole('button', { name: 'Naruči' }).click();
-    await page.getByText('Narudžbe', { exact: true }).waitFor({ timeout: 10000 });
+    await page.getByText('Moje narudžbe', { exact: true }).waitFor({ timeout: 10000 });
     check(page.url().endsWith('/orders'), 'order goes to orders screen');
     check(
       (await page.getByText('Čeka potvrdu farme').count()) === 2,
@@ -127,6 +127,11 @@ async function main() {
     check(await page.getByText(/Ukupno 4,50\s€/).isVisible(), 'veg order total 4,50 €');
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
+
+    await page.getByLabel('Nazad').filter({ visible: true }).click();
+    await page.getByText('Nalog', { exact: true }).filter({ visible: true }).click();
+    await page.getByText(/Probni režim/).waitFor({ timeout: 10000 });
+    check(true, 'account tab in sample mode explains there is no login');
 
     check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
   } finally {

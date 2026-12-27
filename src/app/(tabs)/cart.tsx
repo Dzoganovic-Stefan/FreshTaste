@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCatalog } from '@/data/catalog-provider';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate, nextPickupDates } from '@/lib/pickup';
+import { useAuth } from '@/state/auth';
 import { groupCart } from '@/state/cart-logic';
 import { useStore } from '@/state/store';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
@@ -22,6 +23,11 @@ export default function CartScreen() {
   const [dates, setDates] = useState<Record<string, string | undefined>>({});
   const total = groups.reduce((s, g) => s + g.subtotalCents, 0);
   const missing = groups.filter((g) => !dates[g.farm.id]).length;
+  const { client, user, profile, ready } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const needsLogin = !!client && ready && !user; // Supabase is on, nobody signed in
+  const isSeller = profile?.role === 'seller';
 
   if (groups.length === 0) {
     return (
@@ -34,11 +40,36 @@ export default function CartScreen() {
     );
   }
 
-  const order = () => {
-    placeOrders(dates);
-    setDates({});
-    router.push('/orders');
+  const order = async () => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await placeOrders(dates);
+      setDates({});
+      router.push('/orders');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Narudžba nije poslata. Pokušaj ponovo.');
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const cta = busy
+    ? { label: 'Šaljem narudžbu…', disabled: true, onPress: undefined }
+    : client && !ready
+      ? { label: 'Provjeravam prijavu…', disabled: true, onPress: undefined }
+      : needsLogin
+        ? {
+            label: 'Prijavi se da naručiš',
+            disabled: false,
+            onPress: () => router.push({ pathname: '/login', params: { next: '/cart' } }),
+          }
+        : isSeller
+          ? { label: 'Prodavci ne mogu naručivati', disabled: true, onPress: undefined }
+          : missing > 0
+            ? { label: 'Izaberi termin preuzimanja', disabled: true, onPress: undefined }
+            : { label: 'Naruči', disabled: false, onPress: order };
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -120,11 +151,19 @@ export default function CartScreen() {
           <Body muted style={styles.small}>
             Plaćaš gotovinom ili karticom pri preuzimanju.
           </Body>
-          <Button
-            label={missing > 0 ? 'Izaberi termin preuzimanja' : 'Naruči'}
-            disabled={missing > 0}
-            onPress={order}
-          />
+          {isSeller && (
+            <Body muted style={styles.small}>
+              Tvoj nalog je prodavački: narudžbe za tvoju farmu stižu u narednim koracima. Za
+              kupovinu napravi nalog kupca sa drugim emailom.
+            </Body>
+          )}
+          {needsLogin && (
+            <Body muted style={styles.small}>
+              Korpa ostaje sačuvana dok se prijavljuješ.
+            </Body>
+          )}
+          {error && <Text style={styles.error}>{error}</Text>}
+          <Button label={cta.label} disabled={cta.disabled} onPress={cta.onPress} />
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -189,4 +228,5 @@ const styles = StyleSheet.create({
   totalLabel: { fontFamily: fonts.heading, fontSize: 22, color: colors.ink },
   total: { fontFamily: fonts.heading, fontSize: 30, color: colors.ink },
   small: { fontSize: 13 },
+  error: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.danger },
 });

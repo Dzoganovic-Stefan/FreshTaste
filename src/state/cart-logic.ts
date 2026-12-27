@@ -4,6 +4,7 @@ import type { CartLine, Farm, Order, Product } from '@/data/types';
 export type CartAction =
   | { type: 'add'; productId: string }
   | { type: 'setQty'; productId: string; qty: number }
+  | { type: 'replace'; lines: CartLine[] }
   | { type: 'clear' };
 
 export function cartReducer(lines: CartLine[], a: CartAction): CartLine[] {
@@ -18,6 +19,8 @@ export function cartReducer(lines: CartLine[], a: CartAction): CartLine[] {
       return a.qty <= 0
         ? lines.filter((l) => l.productId !== a.productId)
         : lines.map((l) => (l.productId === a.productId ? { ...l, qty: Math.min(a.qty, 99) } : l));
+    case 'replace':
+      return a.lines;
     case 'clear':
       return [];
   }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Animated,
   Pressable,
+  StyleSheet,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
@@ -19,9 +20,14 @@ export function Squish({ style, children, onPressIn, onPressOut, ...rest }: Prop
       bounciness: 12,
       useNativeDriver: true,
     }).start();
+  // The style lives on the inner Animated.View, so sizing that matters to the parent
+  // (flex, alignSelf) is mirrored on the Pressable that actually sits in the parent's layout.
+  const flat = StyleSheet.flatten(style) ?? {};
+  const outer = { flex: flat.flex, flexGrow: flat.flexGrow, alignSelf: flat.alignSelf };
   return (
     <Pressable
       {...rest}
+      style={outer}
       onPressIn={(e) => {
         to(0.95);
         onPressIn?.(e);
