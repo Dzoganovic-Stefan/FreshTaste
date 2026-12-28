@@ -63,7 +63,8 @@
     "prepare": "simple-git-hooks",
     "e2e": "EXPO_PUBLIC_SUPABASE_URL= EXPO_PUBLIC_SUPABASE_ANON_KEY= EXPO_OFFLINE=1 expo export --platform web && node e2e/smoke.cjs",
     "e2e:live": "EXPO_OFFLINE=1 expo export --platform web && node e2e/live.cjs",
-    "db:push": "npx supabase db push --remote --include-seed",
+    "db:push": "npx supabase db push --remote",
+    "db:push:demo": "npx supabase db push --remote --include-seed",
     "db:test": "npx supabase db query --remote --yes -f supabase/tests/rls.sql"
   },
   "private": true,

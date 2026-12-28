@@ -23,7 +23,7 @@ export default function CartScreen() {
   const [dates, setDates] = useState<Record<string, string | undefined>>({});
   const total = groups.reduce((s, g) => s + g.subtotalCents, 0);
   const missing = groups.filter((g) => !dates[g.farm.id]).length;
-  const { client, user, profile, ready } = useAuth();
+  const { client, user, profile, profileError, ready, reloadProfile } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const needsLogin = !!client && ready && !user; // Supabase is on, nobody signed in
@@ -65,11 +65,13 @@ export default function CartScreen() {
             disabled: false,
             onPress: () => router.push({ pathname: '/login', params: { next: '/cart' } }),
           }
-        : isSeller
-          ? { label: 'Prodavci ne mogu naručivati', disabled: true, onPress: undefined }
-          : missing > 0
-            ? { label: 'Izaberi termin preuzimanja', disabled: true, onPress: undefined }
-            : { label: 'Naruči', disabled: false, onPress: order };
+        : profileError
+          ? { label: 'Učitaj profil', disabled: false, onPress: () => void reloadProfile() }
+          : isSeller
+            ? { label: 'Prodavci ne mogu naručivati', disabled: true, onPress: undefined }
+            : missing > 0
+              ? { label: 'Izaberi termin preuzimanja', disabled: true, onPress: undefined }
+              : { label: 'Naruči', disabled: false, onPress: order };
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -155,6 +157,11 @@ export default function CartScreen() {
             <Body muted style={styles.small}>
               Tvoj nalog je prodavački: narudžbe za tvoju farmu stižu u narednim koracima. Za
               kupovinu napravi nalog kupca sa drugim emailom.
+            </Body>
+          )}
+          {profileError && (
+            <Body muted style={styles.small}>
+              Ne mogu da učitam tvoj profil. Provjeri internet vezu i pokušaj ponovo.
             </Body>
           )}
           {needsLogin && (
