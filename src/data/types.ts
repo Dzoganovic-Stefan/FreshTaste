@@ -14,6 +14,9 @@ export type Farm = {
   pickup: PickupWindow;
 };
 
+/** The signed-in seller's own farm. `approved` is false until the admin approves it. */
+export type OwnFarm = Farm & { approved: boolean };
+
 /** Weekly pickup window. days: 0 = Sunday … 6 = Saturday; hours in local time. */
 export type PickupWindow = { days: number[]; fromHour: number; toHour: number };
 
@@ -43,4 +46,6 @@ export type Order = {
   pickupDate: string; // YYYY-MM-DD
   status: OrderStatus;
   createdAt: string; // ISO
+  /** Checkout attempt key (orders made by place_orders); lets the app recognise an order that did go through. */
+  requestId?: string | null;
 };

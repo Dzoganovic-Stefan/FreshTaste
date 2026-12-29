@@ -22,3 +22,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-linking', () => ({
   createURL: (path: string) => `freshtaste://${path}`,
 }));
+
+// expo-crypto has no native module in tests; give the order request keys real unique UUIDs.
+jest.mock('expo-crypto', () => ({
+  randomUUID: () => jest.requireActual<typeof import('node:crypto')>('node:crypto').randomUUID(),
+}));

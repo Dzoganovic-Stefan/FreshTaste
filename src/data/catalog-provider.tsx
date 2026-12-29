@@ -14,7 +14,13 @@ type State =
   | { status: 'error'; message: string }
   | { status: 'ready'; catalog: Catalog };
 
-type Value = { catalog: Catalog; reload: () => void };
+type Value = {
+  catalog: Catalog;
+  /** Loads again behind a loading screen (retry button). */
+  reload: () => void;
+  /** Loads again quietly, e.g. after a seller saved a farm or product; a failure keeps the old data. */
+  refresh: () => void;
+};
 
 const CatalogContext = createContext<Value | null>(null);
 
@@ -34,29 +40,35 @@ export function CatalogProvider({
   const [state, setState] = useState<State>(
     initialCatalog ? { status: 'ready', catalog: initialCatalog } : { status: 'loading' },
   );
-  const [attempt, setAttempt] = useState(0);
+  // Each request has a number; `silent` ones (refresh) never replace the app with an error screen.
+  const [request, setRequest] = useState({ n: 0, silent: false });
 
   useEffect(() => {
     if (initialCatalog) return;
     let cancelled = false;
+    const { silent } = request;
     load().then(
       (catalog) => !cancelled && setState({ status: 'ready', catalog }),
       (e: unknown) =>
         !cancelled &&
+        !silent &&
         setState({ status: 'error', message: e instanceof Error ? e.message : String(e) }),
     );
     return () => {
       cancelled = true;
     };
-  }, [initialCatalog, load, attempt]);
+  }, [initialCatalog, load, request]);
 
   const reload = useCallback(() => {
     setState({ status: 'loading' });
-    setAttempt((n) => n + 1);
+    setRequest((r) => ({ n: r.n + 1, silent: false }));
+  }, []);
+  const refresh = useCallback(() => {
+    setRequest((r) => ({ n: r.n + 1, silent: true }));
   }, []);
   const value = useMemo(
-    () => (state.status === 'ready' ? { catalog: state.catalog, reload } : null),
-    [state, reload],
+    () => (state.status === 'ready' ? { catalog: state.catalog, reload, refresh } : null),
+    [state, reload, refresh],
   );
 
   if (!value) {
