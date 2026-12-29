@@ -4,3 +4,5 @@ dist
 package-lock.json
 assets
 docs/mockups
+supabase/.temp
+dist-seller

@@ -62,3 +62,6 @@ Expo (React Native) + Expo Router + TypeScript strict; Supabase (Postgres, auth,
 - Magic-link and OTP emails cannot be received in automation: e2e intercepts `**/auth/v1/otp*`; the real click is checked by hand with docs/step4-manual-check.md.
 - Orders never come from the client: signed in = `place_orders` RPC, then re-read `orders` (RLS). Without Supabase keys orders stay in memory.
 - lint-staged must list every file type that `format:check` covers. `supabase/config.jsonc` slipped through because the glob was `*.{json,md,yml}`; it is now `*.{json,jsonc,md,yml}`. When adding a new tracked file type, add it to lint-staged too.
+- `supabase link` writes local state to `supabase/.temp/` (git-ignored). It is in `.prettierignore`, otherwise `format:check` fails on the CLI's own files right after linking.
+- A policy that reads another table with row security can loop ("infinite recursion in policy"). Use a small `security definer` helper (see `public.is_seller()`), and write `objects.name` in full inside storage policies (a bare `name` means the other table's column).
+- `expo-crypto`, `expo-image-picker` and `expo-image-manipulator` have no native side in Jest: tests mock them (see `jest/setup.ts` and `src/__tests__/seller-screens.test.tsx`).

@@ -43,3 +43,4 @@ example
 /ios
 /android
 docs/evidence/*.tmp
+dist-seller/

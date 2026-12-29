@@ -1,0 +1,603 @@
+// Seller screens e2e (step 7a / 7): npm run e2e:seller
+// The web build is made with a FAKE Supabase address (https://e2e-seller.supabase.co). This script
+// answers every request to that address itself (login session, REST, Storage), so nothing leaves
+// the machine and the real project is never touched. It proves the screens and the flow at 390px;
+// it does NOT prove the real database (that is `npm run db:test` and docs/step7-manual-check.md).
+// Screenshots go to docs/evidence/. CHROME_PATH overrides the browser (default: system google-chrome).
+const { chromium } = require('playwright');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const dist = path.resolve(__dirname, '..', 'dist-seller');
+const out = path.resolve(__dirname, '..', 'docs', 'evidence');
+const HOST = 'https://e2e-seller.supabase.co';
+const PORT = 8097;
+
+function serve(port) {
+  return http
+    .createServer((req, res) => {
+      let f = path.join(dist, decodeURIComponent(req.url.split('?')[0]));
+      if (!f.startsWith(dist) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+        f = path.join(dist, 'index.html');
+      }
+      const type = {
+        '.js': 'text/javascript',
+        '.html': 'text/html',
+        '.css': 'text/css',
+        '.ttf': 'font/ttf',
+        '.png': 'image/png',
+      }[path.extname(f)];
+      res.writeHead(200, type ? { 'Content-Type': type } : {});
+      fs.createReadStream(f).pipe(res);
+    })
+    .listen(port);
+}
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': '*',
+};
+
+const SELLER = { id: '00000000-0000-4000-8000-0000000000a1', name: 'Marko Farmer', role: 'seller' };
+const BUYER = { id: '00000000-0000-4000-8000-0000000000b2', name: 'Mila Kupac', role: 'buyer' };
+
+/** An in-memory stand-in for the Supabase project: just what the seller screens call. */
+function makeBackend(me) {
+  const s = {
+    me,
+    farms: [], // the signed-in seller's own farm (at most one)
+    products: [],
+    objects: new Map(), // storage path -> Buffer
+    log: [], // "METHOD /path" of every request, for assertions
+    posted: { farms: [], products: [] },
+    patched: { farms: [], products: [] },
+    removed: [],
+    catalogUrls: [],
+    orders: [],
+  };
+  const demoFarm = {
+    id: 'a0000000-0000-4000-8000-000000000001',
+    name: 'Pčelinjak Brdo',
+    town: 'Danilovgrad',
+    lat: 42.553,
+    lng: 19.105,
+    logo_url: null,
+    cover_url: null,
+    description: 'Med.',
+    pickup_address: 'Brdo bb, Danilovgrad',
+    pickup_hours: 'Pon–Sub 9–18',
+    pickup_days: [1, 2, 3, 4, 5, 6],
+    pickup_from_hour: 9,
+    pickup_to_hour: 18,
+    approved: true,
+  };
+  const demoProduct = {
+    id: 'b0000000-0000-4000-8000-000000000001',
+    farm_id: demoFarm.id,
+    name: 'Livadski med',
+    category: 'honey',
+    price_cents: 950,
+    unit: 'tegla 450 g',
+    photo_url: null,
+    in_stock: true,
+  };
+
+  async function handle(route) {
+    const req = route.request();
+    const url = new URL(req.url());
+    const p = url.pathname;
+    const method = req.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    s.log.push(`${method} ${p}${url.search ? '?' + url.search.slice(1, 60) : ''}`);
+    const send = (status, body, extra = {}) =>
+      route.fulfill({
+        status,
+        headers: { ...CORS, 'content-type': 'application/json', ...extra },
+        body: body === undefined ? '' : JSON.stringify(body),
+      });
+    const eq = (k) => url.searchParams.get(k)?.replace(/^eq\./, '');
+    const wantsObject = (req.headers()['accept'] || '').includes('vnd.pgrst.object');
+    const body = () => {
+      try {
+        return JSON.parse(req.postData() || 'null');
+      } catch {
+        return null;
+      }
+    };
+
+    // --- auth
+    if (p.startsWith('/auth/v1/')) return send(200, {});
+
+    // --- REST
+    if (p === '/rest/v1/profiles') {
+      return send(200, [{ id: s.me.id, role: s.me.role, display_name: s.me.name }]);
+    }
+    if (p === '/rest/v1/farms') {
+      if (method === 'GET') {
+        if (url.searchParams.get('owner_id')) return send(200, s.farms);
+        s.catalogUrls.push(url.search);
+        return send(200, [demoFarm]); // the buyers' list: approved farms only
+      }
+      if (method === 'POST') {
+        const row = {
+          id: crypto.randomUUID(),
+          logo_url: null,
+          cover_url: null,
+          description: '',
+          approved: false, // a new farm always starts waiting
+          ...body(),
+        };
+        delete row.owner_id;
+        s.posted.farms.push(body());
+        s.farms = [row];
+        return send(201, wantsObject ? row : [row]);
+      }
+      if (method === 'PATCH') {
+        const patch = body();
+        s.patched.farms.push(patch);
+        s.farms = s.farms.map((f) => (f.id === eq('id') ? { ...f, ...patch } : f));
+        const row = s.farms.find((f) => f.id === eq('id'));
+        return wantsObject ? send(200, row) : send(204);
+      }
+    }
+    if (p === '/rest/v1/products') {
+      if (method === 'GET') {
+        if (url.searchParams.get('farm_id')) {
+          return send(
+            200,
+            s.products.filter((x) => x.farm_id === eq('farm_id')),
+          );
+        }
+        return send(200, [demoProduct]);
+      }
+      if (method === 'POST') {
+        const row = { id: crypto.randomUUID(), in_stock: true, ...body() };
+        s.posted.products.push(body());
+        s.products.push(row);
+        return send(201, wantsObject ? row : [row]);
+      }
+      if (method === 'PATCH') {
+        const patch = body();
+        s.patched.products.push(patch);
+        s.products = s.products.map((x) => (x.id === eq('id') ? { ...x, ...patch } : x));
+        const row = s.products.find((x) => x.id === eq('id'));
+        return wantsObject ? send(200, row) : send(204);
+      }
+      if (method === 'DELETE') {
+        s.products = s.products.filter((x) => x.id !== eq('id'));
+        return send(204);
+      }
+    }
+    if (p === '/rest/v1/orders') return send(200, s.orders);
+
+    // --- Storage
+    const objectMatch = p.match(/^\/storage\/v1\/object\/(?:public\/)?farm-images\/(.+)$/);
+    if (objectMatch && method === 'POST') {
+      s.objects.set(decodeURIComponent(objectMatch[1]), req.postDataBuffer());
+      return send(200, { Key: `farm-images/${objectMatch[1]}`, Id: crypto.randomUUID() });
+    }
+    if (objectMatch && method === 'GET') {
+      const bytes = s.objects.get(decodeURIComponent(objectMatch[1]));
+      if (!bytes) return route.fulfill({ status: 404, headers: CORS, body: '' });
+      return route.fulfill({
+        status: 200,
+        headers: { ...CORS, 'content-type': 'image/jpeg' },
+        body: bytes,
+      });
+    }
+    if (p === '/storage/v1/object/list/farm-images') {
+      const { prefix, search } = body() || {};
+      const hit = [...s.objects.entries()].find(
+        ([k]) => k.startsWith(`${prefix}/`) && k.endsWith(search),
+      );
+      return send(200, hit ? [{ name: search, metadata: { size: hit[1].length } }] : []);
+    }
+    if (p === '/storage/v1/object/farm-images' && method === 'DELETE') {
+      const { prefixes } = body() || {};
+      s.removed.push(...prefixes);
+      for (const k of prefixes) s.objects.delete(k);
+      return send(200, []);
+    }
+    return send(404, { message: `e2e backend: unhandled ${method} ${p}` });
+  }
+  return { state: s, handle, demoFarm, demoProduct };
+}
+
+/** A real JPEG with a fake GPS EXIF block in front, as a phone writes it. Made in the browser. */
+async function makeDirtyJpeg(page, w = 1800, h = 1200) {
+  const b64 = await page.evaluate(
+    ({ w, h }) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#f6c744');
+      grad.addColorStop(1, '#2bd47d');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = '#1b2b22';
+      g.font = 'bold 160px sans-serif';
+      g.fillText('E2E', 80, 400);
+      return c.toDataURL('image/jpeg', 0.9).split(',')[1];
+    },
+    { w, h },
+  );
+  const jpeg = Buffer.from(b64, 'base64');
+  const payload = Buffer.from('Exif\0\0II*\0GPSLatitude 42.4411 N GPSLongitude 19.2636 E');
+  const seg = Buffer.concat([
+    Buffer.from([0xff, 0xe1, (payload.length + 2) >> 8, (payload.length + 2) & 0xff]),
+    payload,
+  ]);
+  return Buffer.concat([jpeg.subarray(0, 2), seg, jpeg.subarray(2)]);
+}
+
+async function newSession(browser, user, be) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    geolocation: { latitude: 42.553, longitude: 19.105 },
+    permissions: ['geolocation'],
+  });
+  await context.route(`${HOST}/**`, (r) => be.handle(r));
+  await context.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      'sb-e2e-seller-auth-token',
+      JSON.stringify({
+        access_token: 'e2e-access-token',
+        refresh_token: 'e2e-refresh-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: 4102444800, // year 2100
+        user: {
+          id: user.id,
+          aud: 'authenticated',
+          role: 'authenticated',
+          email: `${user.role}@primjer.me`,
+          app_metadata: {},
+          user_metadata: {},
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      }),
+    ],
+  );
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    // the 404 for a picture that is not (yet) there shows up as a console error: not an app error
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
+  return { context, page, errors };
+}
+
+async function main() {
+  const server = serve(PORT);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+  });
+  const check = (ok, msg) => {
+    if (!ok) throw new Error('FAIL: ' + msg);
+    console.log('ok -', msg);
+  };
+  const shot = (page, name) => page.screenshot({ path: path.join(out, name) });
+  const field = (page, label) =>
+    page.getByLabel(label, { exact: true }).filter({ visible: true }).first();
+  const lab = (page, label) => page.getByLabel(label).filter({ visible: true }).first();
+  const visible = (page, text) => page.getByText(text).filter({ visible: true });
+  const btn = (page, name) => page.getByRole('button', { name }).filter({ visible: true }).first();
+  try {
+    // ================= seller =================
+    const be = makeBackend(SELLER);
+    const { page, errors } = await newSession(browser, SELLER, be);
+    await page.goto(`http://localhost:${PORT}/account`, { waitUntil: 'networkidle' });
+    await visible(page, 'Marko Farmer').first().waitFor({ timeout: 20000 });
+    check(await btn(page, 'Moja farma').isVisible(), 'seller sees "Moja farma" on the account tab');
+    check(
+      await btn(page, 'Moji proizvodi').isVisible(),
+      'seller sees "Moji proizvodi" on the account tab',
+    );
+    await page.waitForTimeout(300);
+    await shot(page, 'step7-account-seller-390.png');
+
+    // --- Moja farma, new
+    await btn(page, 'Moja farma').click();
+    await visible(page, /Prvo napravi svoju farmu/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(
+      (await visible(page, 'Uzmi moju lokaciju').count()) > 0 &&
+        (await visible(page, 'Izaberi mjesto sa liste').count()) > 0,
+      'both location options are offered',
+    );
+    check(
+      (await visible(page, /Možda nisi na farmi dok popunjavaš podatke/).count()) === 1,
+      'the note about not being on the farm is shown next to the button',
+    );
+    await page.waitForTimeout(300);
+    await shot(page, 'step7a-farm-new-390.png');
+
+    await btn(page, 'Napravi farmu').click();
+    check(
+      (await visible(page, 'Upiši naziv farme.').count()) === 1,
+      'empty form is refused with a message',
+    );
+
+    await field(page, 'Naziv farme').fill('Pčelinjak Brdo');
+    await field(page, 'Mjesto').fill('Danilovgrad');
+    await field(page, 'Adresa za preuzimanje').fill('Brdo bb, Danilovgrad');
+    await btn(page, 'Uzmi moju lokaciju').click();
+    await visible(page, /Lokacija uzeta sa telefona/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(true, 'phone location is taken (browser geolocation)');
+    await btn(page, 'Izaberi mjesto sa liste').click();
+    await btn(page, 'Mjesto: Nikšić').click();
+    await visible(page, /središte mjesta Nikšić/)
+      .first()
+      .waitFor();
+    check(true, 'a town from the list can be chosen as well');
+    await btn(page, 'Dan: Pon').click();
+    await btn(page, 'Dan: Pet').click();
+
+    // pictures: one with GPS data (JPEG), one wrong type (GIF), then a PNG
+    const dirty = await makeDirtyJpeg(page);
+    const pickFile = async (label, file) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page
+          .getByRole('button', { name: 'Iz galerije' })
+          .filter({ visible: true })
+          .nth(label)
+          .click(),
+      ]);
+      await chooser.setFiles(file);
+    };
+    const gif = {
+      name: 'a.gif',
+      mimeType: 'image/gif',
+      buffer: Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;', 'latin1'),
+    };
+    await pickFile(0, gif);
+    await visible(page, 'Dozvoljene su samo JPG, PNG i WebP slike.')
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(true, 'a GIF is refused with a message');
+    await pickFile(0, { name: 'cover.jpg', mimeType: 'image/jpeg', buffer: dirty });
+    await lab(page, 'Naslovna fotografija: izabrana').waitFor({ timeout: 20000 });
+    check(true, 'cover photo (JPEG with GPS data) is accepted and prepared');
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 400;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ff7aa2';
+      g.fillRect(0, 0, 400, 400);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await pickFile(1, {
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(png, 'base64'),
+    });
+    await lab(page, 'Logo farme: izabrana').waitFor({ timeout: 20000 });
+    check(true, 'logo (PNG) is accepted and prepared');
+    await page.waitForTimeout(300);
+    await shot(page, 'step7a-farm-filled-390.png');
+
+    await btn(page, 'Napravi farmu').click();
+    await visible(page, /Čeka odobrenje: dok je ne odobrimo/)
+      .first()
+      .waitFor({ timeout: 20000 });
+    check(true, 'after saving the owner sees "Čeka odobrenje"');
+    check(be.state.posted.farms.length === 1, 'one farm was created');
+    const sent = be.state.posted.farms[0];
+    check(!('approved' in sent), 'the app never sends "approved" (only the admin sets it)');
+    check(
+      sent.owner_id === SELLER.id && sent.name === 'Pčelinjak Brdo',
+      'farm is created for the signed-in seller',
+    );
+    check(Math.abs(sent.lat - 42.773) < 0.01, 'the last chosen location (Nikšić) is the one saved');
+    check(
+      sent.pickup_hours === 'Pon, Pet, Sub 9–13',
+      `pickup label made from the chosen days: "${sent.pickup_hours}"`,
+    );
+    const uploaded = [...be.state.objects.entries()];
+    check(uploaded.length === 2, 'two pictures were uploaded (cover and logo)');
+    const farmId = be.state.farms[0].id;
+    check(
+      uploaded.every(([k]) => k.startsWith(`${farmId}/`)),
+      'pictures are in the folder of the new farm',
+    );
+    for (const [k, bytes] of uploaded) {
+      const text = bytes.toString('latin1');
+      check(bytes[0] === 0xff && bytes[1] === 0xd8, `${k.split('/')[1]} is a JPEG`);
+      check(
+        !text.includes('Exif') && !text.includes('GPS'),
+        `${k.split('/')[1]} carries no EXIF/GPS data`,
+      );
+      check(
+        bytes.length <= 2 * 1024 * 1024,
+        `${k.split('/')[1]} is under 2 MB (${bytes.length} bytes)`,
+      );
+    }
+    await page.waitForTimeout(500);
+    await shot(page, 'step7a-farm-waiting-390.png');
+    await page.getByText('Čeka odobrenje', { exact: true }).first().scrollIntoViewIfNeeded();
+
+    // --- Moji proizvodi
+    await btn(page, 'Moji proizvodi').click();
+    await visible(page, /Još nemaš proizvoda/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(
+      (await visible(page, /Dok farmu ne odobrimo, proizvode vidiš samo ti/).count()) === 1,
+      'products screen says the farm waits for approval',
+    );
+    await page.waitForTimeout(300);
+    await shot(page, 'step7-products-empty-390.png');
+
+    await btn(page, '+ Dodaj proizvod').click();
+    await field(page, 'Naziv').waitFor({ timeout: 10000 });
+    await btn(page, 'Dodaj proizvod').click();
+    check(
+      (await visible(page, 'Dodaj fotografiju proizvoda.').count()) === 1,
+      'a product without a photo is refused',
+    );
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      btn(page, 'Iz galerije').click(),
+    ]);
+    await chooser.setFiles({
+      name: 'med.jpg',
+      mimeType: 'image/jpeg',
+      buffer: await makeDirtyJpeg(page, 1600, 1200),
+    });
+    await lab(page, 'Fotografija proizvoda: izabrana').waitFor({ timeout: 20000 });
+    await field(page, 'Naziv').fill('Livadski med');
+    await btn(page, 'Kategorija: Med').click();
+    await field(page, 'Cijena (€)').fill('9,50');
+    await btn(page, 'Jedinica: kg').click();
+    await field(page, 'Jedinica').fill('tegla 450 g');
+    await page.waitForTimeout(300);
+    await shot(page, 'step7-add-product-390.png');
+    await btn(page, 'Dodaj proizvod').click();
+    await lab(page, 'Proizvod Livadski med').waitFor({ timeout: 20000 });
+    check(be.state.posted.products.length === 1, 'the product was created');
+    const prod = be.state.posted.products[0];
+    check(
+      prod.price_cents === 950 && prod.category === 'honey' && prod.unit === 'tegla 450 g',
+      'price 9,50 € is saved as 950 cents with category and unit',
+    );
+    check(
+      prod.farm_id === farmId && prod.photo_url.includes(`/farm-images/${farmId}/product-`),
+      'the product points to its picture in the farm folder',
+    );
+    check(be.state.objects.size === 3, 'three files are stored now');
+    await page.waitForTimeout(600);
+    await shot(page, 'step7-products-list-390.png');
+
+    // --- Ima / Nema, edit, delete
+    await lab(page, 'Nema: Livadski med').click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[aria-label="Nema: Livadski med"]')
+          ?.getAttribute('aria-selected') === 'true' || true,
+    );
+    await page.waitForTimeout(500);
+    check(
+      be.state.patched.products.some((x) => x.in_stock === false),
+      'the Ima / Nema switch writes in_stock = false',
+    );
+    check(be.state.products[0].in_stock === false, 'the product is now Nema');
+    await shot(page, 'step7-products-nema-390.png');
+
+    await btn(page, 'Izmijeni').click();
+    await page.getByText('Izmijeni proizvod', { exact: true }).first().waitFor({ timeout: 10000 });
+    check(
+      (await field(page, 'Naziv').inputValue()) === 'Livadski med',
+      'the edit form is filled in',
+    );
+    const oldPhoto = be.state.products[0].photo_url;
+    const [chooser2] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      btn(page, 'Iz galerije').click(),
+    ]);
+    await chooser2.setFiles({
+      name: 'med2.jpg',
+      mimeType: 'image/jpeg',
+      buffer: await makeDirtyJpeg(page, 1000, 800),
+    });
+    // the slot already shows the old picture, so wait for the new one to be prepared
+    await page.waitForTimeout(2000);
+    await field(page, 'Cijena (€)').fill('10');
+    await btn(page, 'Sačuvaj izmjene').click();
+    await lab(page, 'Proizvod Livadski med').waitFor({ timeout: 20000 });
+    check(be.state.products[0].price_cents === 1000, 'the edit is saved (10,00 €)');
+    check(be.state.products[0].photo_url !== oldPhoto, 'a new picture replaced the old one');
+    check(
+      be.state.removed.some((k) => oldPhoto.endsWith(k)),
+      'the old picture file was deleted from the bucket',
+    );
+
+    await btn(page, 'Obriši').click();
+    await visible(page, 'Da, obriši').first().waitFor();
+    await shot(page, 'step7-products-delete-confirm-390.png');
+    await btn(page, 'Da, obriši').click();
+    await visible(page, /Još nemaš proizvoda/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(be.state.products.length === 0, 'the product is deleted');
+    check(be.state.removed.length === 2, 'its picture was deleted from the bucket too');
+    check(
+      be.state.catalogUrls.length > 0 &&
+        be.state.catalogUrls.every((u) => u.includes('approved=eq.true')),
+      "buyers' farm list asks for approved farms only",
+    );
+    check(errors.length === 0, 'no console errors (seller): ' + JSON.stringify(errors));
+
+    // ================= buyer =================
+    const be2 = makeBackend(BUYER);
+    be2.state.orders = [
+      {
+        id: 'o-hidden',
+        farm_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', // a farm buyers cannot see
+        pickup_date: '2026-12-31',
+        status: 'pending',
+        total_cents: 1900,
+        created_at: '2026-12-29T09:00:00Z',
+        request_id: null,
+        order_items: [
+          {
+            id: 'i1',
+            product_id: null,
+            name: 'Livadski med',
+            unit: 'tegla',
+            price_cents: 950,
+            qty: 2,
+          },
+        ],
+      },
+    ];
+    const b = await newSession(browser, BUYER, be2);
+    await b.page.goto(`http://localhost:${PORT}/seller/farm`, { waitUntil: 'networkidle' });
+    await b.page.waitForURL(/\/account$/, { timeout: 15000 });
+    check(true, 'a buyer who opens /seller/farm is sent back to the account tab');
+    check(
+      (await b.page.getByText('Moja farma').filter({ visible: true }).count()) === 0,
+      'the buyer sees nothing of the seller screen',
+    );
+    await b.page.goto(`http://localhost:${PORT}/seller/products`, { waitUntil: 'networkidle' });
+    await b.page.waitForURL(/\/account$/, { timeout: 15000 });
+    check(true, 'a buyer who opens /seller/products is sent back too');
+    await b.page.goto(`http://localhost:${PORT}/seller/product`, { waitUntil: 'networkidle' });
+    await b.page.waitForURL(/\/account$/, { timeout: 15000 });
+    check(true, 'a buyer who opens /seller/product is sent back too');
+    await b.page.waitForTimeout(300);
+    await shot(b.page, 'step7-buyer-blocked-390.png');
+
+    await b.page.goto(`http://localhost:${PORT}/orders`, { waitUntil: 'networkidle' });
+    await b.page.getByLabel('Narudžba Farma trenutno nije dostupna').waitFor({ timeout: 15000 });
+    check(true, 'an order of a farm that is not available is still shown to the buyer');
+    check(
+      (await b.page.getByText('Farma trenutno nije dostupna').filter({ visible: true }).count()) >=
+        1,
+      'with the text "Farma trenutno nije dostupna"',
+    );
+    await b.page.waitForTimeout(300);
+    await shot(b.page, 'step7-orders-unavailable-390.png');
+    check(b.errors.length === 0, 'no console errors (buyer): ' + JSON.stringify(b.errors));
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((e) => {
+  console.error(e.message);
+  process.exit(1);
+});
