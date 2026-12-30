@@ -14,6 +14,10 @@ const SHAPES = {
   round: { aspect: [1, 1] as [number, number], style: { width: 112, height: 112 } },
 } as const;
 
+// Only one camera or gallery screen can be open at a time, anywhere in the app. A plain flag, not
+// state: two quick taps arrive before React has re-rendered, so `busy` is still false for the second.
+let opening = false;
+
 /**
  * Picture slot with two buttons: camera and gallery. The picture is shrunk and stripped of GPS
  * data right here; the parent gets bytes that are ready to upload.
@@ -36,7 +40,8 @@ export function PhotoPicker({
   const spec = SHAPES[shape];
 
   const pick = async (source: 'camera' | 'library') => {
-    if (busy) return;
+    if (opening) return;
+    opening = true;
     setBusy(true);
     try {
       if (source === 'camera') {
@@ -63,6 +68,7 @@ export function PhotoPicker({
     } catch (e) {
       onError(e instanceof ImageError ? e.message : 'Slika nije učitana. Pokušaj ponovo.');
     } finally {
+      opening = false;
       setBusy(false);
     }
   };

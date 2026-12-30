@@ -94,6 +94,18 @@ const renderSeller = (ui: React.ReactElement, client: ReturnType<typeof sellerCl
     { client, ...seller },
   );
 
+/**
+ * One tap on this element, as a function that can be called twice in the same instant (fireEvent is
+ * async and must be awaited one at a time, so it cannot make two taps before a re-render).
+ * A React Native Pressable puts its press logic on the host View's `onClick`.
+ */
+const tapOf = (el: { props: Record<string, unknown> }): (() => void) => {
+  const onClick = el.props.onClick;
+  if (typeof onClick !== 'function') throw new Error('this element has no onClick');
+  return () =>
+    (onClick as (e: unknown) => void)({ nativeEvent: {}, stopPropagation() {}, persist() {} });
+};
+
 const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
 
 describe('who may open the seller screens', () => {
@@ -597,6 +609,31 @@ describe('Dodaj proizvod', () => {
     expect(calls.filter((c) => c.op === 'insert')).toHaveLength(1); // and the product added once
     expect(calls.filter((c) => c.op === 'update')).toHaveLength(1); // the repeat edited that row
     expect(removed).toEqual([]);
+  });
+
+  it('two quick taps open the gallery once, and a later tap works again', async () => {
+    let release!: (v: unknown) => void;
+    jest
+      .mocked(ImagePicker.launchImageLibraryAsync)
+      .mockReturnValueOnce(new Promise((r) => (release = r)) as never);
+    const { client } = setup();
+    await renderSeller(<ProductFormScreen />, client);
+    await screen.findByLabelText('Naziv');
+    // Two taps in the same instant: both handlers run before React has re-rendered a "busy" state.
+    const tap = tapOf(screen.getByRole('button', { name: 'Iz galerije' }));
+    await act(async () => {
+      tap();
+      tap();
+    });
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Obrađujem…' })).toBeTruthy(); // the screen shows it is busy
+
+    release({ canceled: true, assets: null });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Slikaj kamerom' })).toBeTruthy(),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Iz galerije' }));
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
   });
 
   it('an unknown product id shows a message', async () => {
