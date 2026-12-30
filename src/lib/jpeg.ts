@@ -16,6 +16,33 @@ function isDroppable(b: Uint8Array, marker: number, dataAt: number): boolean {
   return !KEEP.some((k) => startsWith(b, dataAt, k));
 }
 
+/**
+ * After a start-of-scan header comes entropy-coded picture data. It is not made of segments: inside it
+ * a 0xFF byte is followed by 0x00 (a stuffed byte) or by a restart marker FFD0-FFD7, and both belong
+ * to the data. Any other 0xFF + marker ends the scan. Returns where the scan ends.
+ */
+function skipScan(b: Uint8Array, from: number): number {
+  let i = from;
+  while (i < b.length) {
+    if (b[i] === 0xff) {
+      const next = b[i + 1];
+      if (next === undefined) return b.length;
+      if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+        i += 2;
+        continue;
+      }
+      return i; // a real marker (or fill bytes before one): the scan is over
+    }
+    i++;
+  }
+  return b.length;
+}
+
+/**
+ * Walks every segment of the file, also those BETWEEN the scans of a progressive picture, until the
+ * end-of-image marker (EOI). Returns the position just after EOI, or the length of the file when it
+ * has no EOI. Everything after that position is not part of the picture.
+ */
 function walk(b: Uint8Array, onSegment: (marker: number, start: number, end: number) => void) {
   if (!isJpeg(b)) throw new Error('not a JPEG');
   let i = 2;
@@ -23,7 +50,7 @@ function walk(b: Uint8Array, onSegment: (marker: number, start: number, end: num
     if (b[i] !== 0xff) throw new Error('broken JPEG');
     while (b[i] === 0xff && i < b.length) i++; // fill bytes
     const marker = b[i++];
-    if (marker === 0xd9) return; // EOI
+    if (marker === 0xd9) return i; // EOI
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       onSegment(marker, i - 2, i); // markers without a length
       continue;
@@ -32,28 +59,34 @@ function walk(b: Uint8Array, onSegment: (marker: number, start: number, end: num
     if (len < 2 || i + len > b.length) throw new Error('broken JPEG');
     const end = i + len;
     onSegment(marker, i - 2, end);
-    if (marker === 0xda) return; // start of scan: the rest is image data
-    i = end;
+    i = marker === 0xda ? skipScan(b, end) : end; // after a scan header: the picture data
   }
+  return b.length;
 }
 
-/** True when the file still holds EXIF / XMP / comment segments (anything that could hold GPS). */
+/**
+ * True when the file still holds EXIF / XMP / comment segments (anything that could hold GPS), or any
+ * bytes after the end of the picture (a trailer can hold a second picture with its own EXIF).
+ */
 export function hasMetadata(b: Uint8Array): boolean {
   let found = false;
-  walk(b, (marker, start) => {
+  const end = walk(b, (marker, start) => {
     if (isDroppable(b, marker, start + 4)) found = true;
   });
-  return found;
+  return found || end < b.length;
 }
 
-/** Copy of the JPEG without EXIF (GPS, camera, time), XMP and comments. Colour profile is kept. */
+/**
+ * Copy of the JPEG without EXIF (GPS, camera, time), XMP and comments, and without anything after the
+ * end of the picture. The colour profile is kept.
+ */
 export function stripJpegMetadata(b: Uint8Array): Uint8Array {
   const drop: [number, number][] = [];
-  walk(b, (marker, start, end) => {
-    if (isDroppable(b, marker, start + 4)) drop.push([start, end]);
+  const end = walk(b, (marker, start, stop) => {
+    if (isDroppable(b, marker, start + 4)) drop.push([start, stop]);
   });
-  if (drop.length === 0) return b;
-  const out = new Uint8Array(b.length - drop.reduce((n, [s, e]) => n + (e - s), 0));
+  if (drop.length === 0 && end === b.length) return b;
+  const out = new Uint8Array(end - drop.reduce((n, [s, e]) => n + (e - s), 0));
   let at = 0;
   let from = 0;
   for (const [s, e] of drop) {
@@ -61,7 +94,7 @@ export function stripJpegMetadata(b: Uint8Array): Uint8Array {
     at += s - from;
     from = e;
   }
-  out.set(b.subarray(from), at);
+  out.set(b.subarray(from, end), at);
   return out;
 }
 

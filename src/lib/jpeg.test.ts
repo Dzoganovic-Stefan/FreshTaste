@@ -1,4 +1,4 @@
-import { asText, makeJpeg, SCAN, toBase64 } from '@/test-jpeg';
+import { asText, makeJpeg, SCAN, SCAN2, toBase64 } from '@/test-jpeg';
 
 import { base64ToBytes, hasMetadata, isJpeg, stripJpegMetadata, toArrayBuffer } from './jpeg';
 
@@ -42,6 +42,94 @@ describe('stripJpegMetadata', () => {
 
   it('refuses a truncated JPEG', () => {
     expect(() => stripJpegMetadata(makeJpeg({ exif: true }).slice(0, 30))).toThrow();
+  });
+});
+
+describe('stripJpegMetadata: end of the picture and progressive pictures', () => {
+  const bytesOf = (a: number[]) => asText(Uint8Array.from(a));
+
+  it('drops every byte after the end of the picture (EOI), also a hidden trailer with GPS', () => {
+    const trailer = 'Exif GPSLatitude 42.44 trailer, then another picture \xff\xd8\xff\xe1 Exif';
+    const dirty = makeJpeg({ trailer });
+    expect(asText(dirty)).toContain('GPSLatitude');
+    expect(hasMetadata(dirty)).toBe(true); // a trailer counts as unwanted data
+
+    const clean = stripJpegMetadata(dirty);
+    expect(asText(clean)).not.toContain('GPSLatitude');
+    expect(asText(clean)).not.toContain('Exif');
+    expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
+    expect(asText(clean)).toContain(bytesOf(SCAN)); // the picture itself is untouched
+    expect(hasMetadata(clean)).toBe(false);
+    expect(clean.length).toBe(makeJpeg().length); // exactly the picture, nothing more
+  });
+
+  it('cuts the trailer even when the file has no other metadata, and the same call is clean afterwards', () => {
+    const clean = stripJpegMetadata(makeJpeg({ trailer: 'x'.repeat(500) }));
+    expect(clean.length).toBe(makeJpeg().length);
+    expect(stripJpegMetadata(clean)).toBe(clean);
+  });
+
+  it('does not take FF D9 inside a segment for the end of the picture', () => {
+    // a comment whose text happens to contain the bytes FF D9, followed by real picture data
+    const dirty = makeJpeg({ comment: true });
+    const at = asText(dirty).indexOf('made with a phone');
+    const tricky = Uint8Array.from(dirty);
+    tricky[at] = 0xff;
+    tricky[at + 1] = 0xd9;
+    const clean = stripJpegMetadata(tricky);
+    expect(asText(clean)).toContain(bytesOf(SCAN));
+    expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
+    expect(hasMetadata(clean)).toBe(false);
+  });
+
+  it('keeps both scans of a progressive picture, with the restart marker and stuffed bytes', () => {
+    const clean = stripJpegMetadata(makeJpeg({ progressive: true, exif: true }));
+    expect(asText(clean)).toContain(bytesOf(SCAN));
+    expect(asText(clean)).toContain(bytesOf(SCAN2)); // the second scan survives, FFD3 and FF00 included
+    expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
+    expect(hasMetadata(clean)).toBe(false);
+  });
+
+  it('removes metadata that sits BETWEEN two scans of a progressive picture', () => {
+    const dirty = makeJpeg({ progressive: true, betweenScans: true });
+    expect(asText(dirty)).toContain('between scans');
+    expect(hasMetadata(dirty)).toBe(true);
+
+    const clean = stripJpegMetadata(dirty);
+    expect(asText(clean)).not.toContain('between scans');
+    expect(asText(clean)).not.toContain('GPS');
+    expect(asText(clean)).toContain(bytesOf(SCAN));
+    expect(asText(clean)).toContain(bytesOf(SCAN2));
+    expect(hasMetadata(clean)).toBe(false);
+    expect(clean.length).toBe(makeJpeg({ progressive: true }).length);
+  });
+
+  it('removes metadata between scans and a trailer in one picture', () => {
+    const clean = stripJpegMetadata(
+      makeJpeg({ progressive: true, betweenScans: true, exif: true, trailer: 'GPS trailer' }),
+    );
+    expect(asText(clean)).not.toMatch(/GPS|Exif|between|trailer/);
+    expect(clean.length).toBe(makeJpeg({ progressive: true }).length);
+  });
+
+  it('returns a clean progressive picture as it is', () => {
+    const clean = makeJpeg({ progressive: true });
+    expect(hasMetadata(clean)).toBe(false);
+    expect(stripJpegMetadata(clean)).toBe(clean);
+  });
+
+  it('padding made for size tests sits inside the picture and survives', () => {
+    const big = makeJpeg({ padTo: 5000, exif: true });
+    expect(big.length).toBe(5000);
+    const clean = stripJpegMetadata(big);
+    expect(clean.length).toBeGreaterThan(4900); // only the EXIF segment went
+    expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
+  });
+
+  it('a picture cut off before its end marker is kept as it is (nothing to trim)', () => {
+    const cut = makeJpeg().slice(0, -2);
+    expect(hasMetadata(cut)).toBe(false);
+    expect(stripJpegMetadata(cut)).toBe(cut);
   });
 });
 
