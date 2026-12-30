@@ -15,7 +15,7 @@ export type Call = {
  * answers from `results['<table>.<op>']` (op = select | insert | update | delete).
  */
 export function sellerClient(
-  results: Record<string, Res | ((call: Call) => Res)> = {},
+  results: Record<string, Res | ((call: Call) => Res | Promise<Res>)> = {},
   storage: {
     uploadError?: { message: string };
     listSize?: number | null; // size the "stored" file reports; null = list fails
@@ -44,7 +44,10 @@ export function sellerClient(
         const res = typeof r === 'function' ? r(call) : r;
         // a list query with no answer set up reads as an empty list, a single-row one as "nothing"
         const empty = call.op === 'select' && !call.single ? [] : null;
-        return Promise.resolve({ data: empty, error: null, ...res }).then(ok, fail);
+        // an answer may be a promise: a test can hold a request open to see what the screen does meanwhile
+        return Promise.resolve(res)
+          .then((r) => ({ data: empty, error: null, ...r }))
+          .then(ok, fail);
       },
     };
     return b;

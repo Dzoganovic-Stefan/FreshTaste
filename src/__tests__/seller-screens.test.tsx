@@ -403,6 +403,89 @@ describe('Moji proizvodi', () => {
     expect(removed).toEqual([[`${FARM}/product-p1.jpg`]]);
   });
 
+  describe('while one change is saving', () => {
+    /** Two products; the first update is held open until `release()` is called. */
+    const held = () => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let first = true;
+      const made = sellerClient({
+        'farms.select': { data: farmRow(true) },
+        'products.select': {
+          data: [productRow('p1', 'Livadski med'), productRow('p2', 'Kestenov med', false)],
+        },
+        'products.update': async () => {
+          if (first) {
+            first = false;
+            await gate;
+          }
+          return {};
+        },
+      });
+      return { ...made, release };
+    };
+
+    it('shows that saving is in progress, and a tap on another product is answered, not lost', async () => {
+      const { client, calls, release } = held();
+      await renderSeller(<MyProductsScreen />, client);
+      await screen.findByLabelText('Proizvod Livadski med');
+      await fireEvent.press(screen.getByLabelText('Nema: Livadski med')); // starts, held open
+      expect(await screen.findByLabelText('Čuvanje u toku')).toBeTruthy();
+
+      await fireEvent.press(screen.getByLabelText('Ima: Kestenov med')); // another product
+      expect(await screen.findByText(/Čuvanje je u toku/)).toBeTruthy(); // told, not ignored
+      expect(calls.filter((c) => c.op === 'update')).toHaveLength(1); // and nothing else was sent
+
+      release();
+      await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+      // after it is done, the same tap works
+      await fireEvent.press(screen.getByLabelText('Ima: Kestenov med'));
+      await waitFor(() => expect(calls.filter((c) => c.op === 'update')).toHaveLength(2));
+      expect(calls.filter((c) => c.op === 'update')[1]).toMatchObject({
+        payload: { in_stock: true },
+        filters: [['id', 'p2']],
+      });
+    });
+
+    it('two taps in the same instant send one change (the lock does not wait for a re-render)', async () => {
+      const { client, calls, release } = held();
+      await renderSeller(<MyProductsScreen />, client);
+      await screen.findByLabelText('Proizvod Livadski med');
+      const a = tapOf(screen.getByLabelText('Nema: Livadski med'));
+      const b = tapOf(screen.getByLabelText('Ima: Kestenov med'));
+      await act(async () => {
+        a();
+        b();
+      });
+      expect(calls.filter((c) => c.op === 'update')).toHaveLength(1);
+      expect(screen.getByText(/Čuvanje je u toku/)).toBeTruthy();
+      release();
+      await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+    });
+
+    it('keeps the delete confirmation open when the delete did not start', async () => {
+      const { client, calls, release } = held();
+      await renderSeller(<MyProductsScreen />, client);
+      await screen.findByLabelText('Proizvod Livadski med');
+      // open the confirmation on the second product, then start a change on the first
+      await fireEvent.press(screen.getAllByRole('button', { name: 'Obriši' })[1]);
+      await fireEvent.press(screen.getByLabelText('Nema: Livadski med')); // held open
+      await screen.findByLabelText('Čuvanje u toku');
+
+      await press('Da, obriši'); // cannot start now
+      expect(await screen.findByText(/Čuvanje je u toku/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Da, obriši' })).toBeTruthy(); // still asking
+      expect(calls.filter((c) => c.op === 'delete')).toHaveLength(0);
+
+      release();
+      await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+      await press('Da, obriši'); // now it starts, and only now the question closes
+      await waitFor(() => expect(calls.filter((c) => c.op === 'delete')).toHaveLength(1));
+      expect(calls.find((c) => c.op === 'delete')!.filters).toEqual([['id', 'p2']]);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Da, obriši' })).toBeNull());
+    });
+  });
+
   it('shows the error when a change is refused', async () => {
     const { client } = sellerClient({
       'farms.select': { data: farmRow(true) },
