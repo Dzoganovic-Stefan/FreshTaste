@@ -427,6 +427,7 @@ describe('Moji proizvodi', () => {
 
       release();
       await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+      expect(screen.queryByText(/Čuvanje je u toku/)).toBeNull(); // the message does not outlive the save
       // after it is done, the same tap works
       await fireEvent.press(screen.getByLabelText('Ima: Kestenov med'));
       await waitFor(() => expect(calls.filter((c) => c.op === 'update')).toHaveLength(2));
@@ -450,6 +451,7 @@ describe('Moji proizvodi', () => {
       expect(screen.getByText(/Čuvanje je u toku/)).toBeTruthy();
       release();
       await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+      expect(screen.queryByText(/Čuvanje je u toku/)).toBeNull();
     });
 
     it('keeps the delete confirmation open when the delete did not start', async () => {
@@ -468,6 +470,7 @@ describe('Moji proizvodi', () => {
 
       release();
       await waitFor(() => expect(screen.queryByLabelText('Čuvanje u toku')).toBeNull());
+      expect(screen.queryByText(/Čuvanje je u toku/)).toBeNull();
       await press('Da, obriši'); // now it starts, and only now the question closes
       await waitFor(() => expect(calls.filter((c) => c.op === 'delete')).toHaveLength(1));
       expect(calls.find((c) => c.op === 'delete')!.filters).toEqual([['id', 'p2']]);

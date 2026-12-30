@@ -8,7 +8,7 @@ export const REFRESH_EVERY_MS = 30_000;
  * (a stack screen stays mounted under the screen that is pushed over it, so focus is used, not mount).
  * `refresh` must be silent: no loading state, and a failure must keep what is already shown.
  */
-export function useAutoRefresh(refresh: () => void | Promise<void>, enabled = true) {
+export function useAutoRefresh(refresh: () => unknown, enabled = true) {
   const latest = useRef(refresh);
   useEffect(() => {
     latest.current = refresh;

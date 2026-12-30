@@ -126,6 +126,30 @@ describe('stripJpegMetadata: end of the picture and progressive pictures', () =>
     expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
   });
 
+  it('accepts fill bytes (FF FF) before a restart marker inside the scan data', () => {
+    // FF FF D3 is legal: the extra FF is a fill byte, D3 is a restart marker that belongs to the data
+    const base = makeJpeg({ progressive: true });
+    const data = Uint8Array.from([0x9a, 0xff, 0xff, 0xd3, 0xbc, 0xff, 0xff, 0xff, 0xd4, 0x01]);
+    const at = asText(base).indexOf(asText(Uint8Array.from(SCAN2)));
+    expect(at).toBeGreaterThan(0); // the second scan was found
+    const withFill = new Uint8Array(base.length + (data.length - SCAN2.length));
+    withFill.set(base.subarray(0, at));
+    withFill.set(data, at);
+    withFill.set(base.subarray(at + SCAN2.length), at + data.length);
+
+    expect(() => hasMetadata(withFill)).not.toThrow();
+    expect(hasMetadata(withFill)).toBe(false);
+    expect(stripJpegMetadata(withFill)).toBe(withFill); // nothing to remove: returned as it is
+    // a trailer after such a picture is still cut, and the scan data is untouched
+    const trailing = new Uint8Array([
+      ...withFill,
+      ...Array.from('GPSLatitude', (c) => c.charCodeAt(0)),
+    ]);
+    const cut = stripJpegMetadata(trailing);
+    expect(cut.length).toBe(withFill.length);
+    expect(asText(cut)).toContain(asText(data));
+  });
+
   it('a picture cut off before its end marker is kept as it is (nothing to trim)', () => {
     const cut = makeJpeg().slice(0, -2);
     expect(hasMetadata(cut)).toBe(false);

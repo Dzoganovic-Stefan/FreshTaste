@@ -31,7 +31,11 @@ function skipScan(b: Uint8Array, from: number): number {
         i += 2;
         continue;
       }
-      return i; // a real marker (or fill bytes before one): the scan is over
+      if (next === 0xff) {
+        i++; // fill byte: FF FF D3 is a legal restart marker, so look at the next pair
+        continue;
+      }
+      return i; // a real marker: the scan is over
     }
     i++;
   }

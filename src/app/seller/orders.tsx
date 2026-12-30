@@ -35,6 +35,8 @@ const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
 
 const STALE_TEXT =
   'Narudžba se u međuvremenu promijenila (možda ju je kupac otkazao). Osvježio sam listu: pogledaj novi status.';
+const STALE_NOT_RELOADED =
+  'Narudžba se u međuvremenu promijenila (možda ju je kupac otkazao), ali listu nisam uspio da osvježim. Provjeri vezu i pokušaj ponovo.';
 
 export default function FarmOrdersScreen() {
   const { state, reload } = useSeller();
@@ -81,8 +83,8 @@ function FarmOrders({ farm }: { farm: OwnFarm }) {
     try {
       const res = await changeOrder(client, o, { status, note: noteOf(o) });
       if (res === 'stale') {
-        await load();
-        setNotice({ kind: 'info', text: STALE_TEXT });
+        const reloaded = await load();
+        setNotice({ kind: 'info', text: reloaded ? STALE_TEXT : STALE_NOT_RELOADED });
       } else {
         replace(res);
         setRefusing(null);

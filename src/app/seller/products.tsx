@@ -65,6 +65,7 @@ export default function MyProductsScreen() {
         await work();
         await reload();
         refresh();
+        setError(null); // also clears "saving is in progress" that a second tap may have set
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Nešto nije uspjelo. Pokušaj ponovo.');
       } finally {

@@ -141,9 +141,12 @@ it('the email comes from auth.users, never from the app', () => {
 });
 
 it('the notes are not part of the request hash', () => {
-  const hash = step9.match(/v_hash[\s\S]{0,400}?;/)?.[0] ?? '';
+  // the assignment, not the `v_hash text;` declaration
+  const hash = step9.match(/v_hash := md5\(([\s\S]*?)\n\s*\);/)?.[1] ?? '';
+  expect(hash).toContain('p_lines'); // it really found the expression
+  expect(hash).toContain('p_pickup_dates');
   expect(hash).not.toContain('p_notes');
-  expect(hash).not.toContain('note');
+  expect(hash).not.toMatch(/note/i);
 });
 
 it('sellers may update only status and seller_note, never the buyer fields', () => {

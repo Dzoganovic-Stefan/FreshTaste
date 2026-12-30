@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ImageError, prepareImage, type PreparedImage } from '@/lib/images';
@@ -13,10 +13,6 @@ const SHAPES = {
   square: { aspect: [4, 3] as [number, number], style: { width: '100%', aspectRatio: 4 / 3 } },
   round: { aspect: [1, 1] as [number, number], style: { width: 112, height: 112 } },
 } as const;
-
-// Only one camera or gallery screen can be open at a time, anywhere in the app. A plain flag, not
-// state: two quick taps arrive before React has re-rendered, so `busy` is still false for the second.
-let opening = false;
 
 /**
  * Picture slot with two buttons: camera and gallery. The picture is shrunk and stripped of GPS
@@ -37,11 +33,15 @@ export function PhotoPicker({
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  // A ref, not state: two quick taps arrive before React has re-rendered, so `busy` is still false for
+  // the second one. It belongs to this picker only: if a browser never answers a cancelled file dialog,
+  // the other pickers keep working and leaving the screen frees this one.
+  const opening = useRef(false);
   const spec = SHAPES[shape];
 
   const pick = async (source: 'camera' | 'library') => {
-    if (opening) return;
-    opening = true;
+    if (opening.current) return;
+    opening.current = true;
     setBusy(true);
     try {
       if (source === 'camera') {
@@ -68,7 +68,7 @@ export function PhotoPicker({
     } catch (e) {
       onError(e instanceof ImageError ? e.message : 'Slika nije učitana. Pokušaj ponovo.');
     } finally {
-      opening = false;
+      opening.current = false;
       setBusy(false);
     }
   };

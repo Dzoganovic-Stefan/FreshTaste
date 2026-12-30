@@ -73,6 +73,7 @@ function ordersDb(initial: FarmOrderRow[]) {
     gate: null as Promise<void> | null, // holds an update open
     loseAnswer: false, // the update is applied, but its answer never arrives
     refuse: false, // the update is refused (HTTP 403)
+    onStale: null as (() => void) | null, // runs when an update matched no row
     changes: [] as Call[],
   };
   const filter = (c: Call, key: string) => c.filters.find(([k]) => k === key)?.[1];
@@ -91,7 +92,10 @@ function ordersDb(initial: FarmOrderRow[]) {
       if (control.gate) await control.gate;
       if (control.refuse) return refused('42501', 403);
       const row = rows.find((r) => r.id === filter(c, 'id') && r.status === filter(c, 'status'));
-      if (!row) return { data: [] }; // "where status = shown" matched nothing
+      if (!row) {
+        control.onStale?.();
+        return { data: [] }; // "where status = shown" matched nothing
+      }
       Object.assign(row, c.payload);
       return control.loseAnswer ? lost : { data: [{ ...row }] };
     },
@@ -249,6 +253,19 @@ describe('Narudžbe farme', () => {
       expect(rows[0].status).toBe('cancelled'); // not overwritten
       expect(await screen.findByText('Otkazano')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Potvrdi' })).toBeNull();
+    });
+
+    it('the buyer cancelled and the reload fails too: the seller is not told the list was refreshed', async () => {
+      const { client, rows, control } = ordersDb([order('o1')]);
+      await renderOrders(client);
+      await screen.findByLabelText('Narudžba Mila Kupac');
+      rows[0].status = 'cancelled';
+      control.onStale = () => (control.down = true); // the connection drops right after
+      await press('Potvrdi');
+      expect(await screen.findByText(/listu nisam uspio da osvježim/)).toBeTruthy();
+      expect(screen.queryByText(/Osvježio sam listu/)).toBeNull();
+      expect(rows[0].status).toBe('cancelled'); // nothing was written
+      expect(screen.getByLabelText('Narudžba Mila Kupac')).toBeTruthy(); // the list is still shown
     });
 
     it('a lost answer: the order is read again and, if it holds the change, it counts as saved', async () => {
