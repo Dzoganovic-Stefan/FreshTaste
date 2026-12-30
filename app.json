@@ -44,6 +44,14 @@
         {
           "locationWhenInUsePermission": "FreshTaste koristi tvoju lokaciju da prika\u017ee farme u blizini."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "FreshTaste treba pristup fotografijama da bi mogao da doda\u0161 sliku farme ili proizvoda.",
+          "cameraPermission": "FreshTaste koristi kameru da slika\u0161 farmu ili proizvod.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

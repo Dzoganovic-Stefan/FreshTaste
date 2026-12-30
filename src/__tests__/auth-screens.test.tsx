@@ -146,7 +146,9 @@ describe('account screen', () => {
   it('seller sees the role label and a note', async () => {
     await renderApp(<AccountScreen />, undefined, { client: fakeClient().client, ...seller });
     expect(screen.getByText('Prodavac')).toBeTruthy();
-    expect(screen.getByText(/Dodavanje proizvoda i narudžbe za tvoju farmu/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Moja farma' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Moji proizvodi' })).toBeTruthy();
+    expect(screen.getByText(/Narudžbe za tvoju farmu/)).toBeTruthy();
   });
 
   it('sample mode: no login, orders still reachable', async () => {

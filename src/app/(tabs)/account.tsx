@@ -66,9 +66,17 @@ export default function AccountScreen() {
               </>
             )}
             {profile?.role === 'seller' && (
-              <Body muted style={styles.center}>
-                Dodavanje proizvoda i narudžbe za tvoju farmu dolaze u narednim koracima.
-              </Body>
+              <>
+                <Button label="Moja farma" onPress={() => router.push('/seller/farm')} />
+                <Button
+                  label="Moji proizvodi"
+                  variant="light"
+                  onPress={() => router.push('/seller/products')}
+                />
+                <Body muted style={styles.center}>
+                  Narudžbe za tvoju farmu dolaze u narednim koracima.
+                </Body>
+              </>
             )}
             <Button label={ordersLabel} variant="light" onPress={() => router.push('/orders')} />
             <Button label="Odjavi se" variant="dark" onPress={() => void signOut()} />

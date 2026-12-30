@@ -18,7 +18,7 @@ Rad se vodi kroz `plan.md`, `checks.md`, `progress.md` i `CLAUDE.md`.
 - Ključevi: kopiraj `.env.example` u `.env` i upiši `EXPO_PUBLIC_SUPABASE_URL` i `EXPO_PUBLIC_SUPABASE_ANON_KEY` (publishable ključ). Bez njih ili sa nevažećim URL-om aplikacija koristi probne podatke. Tajni (secret/service_role) ključ nikad ne ide u `EXPO_PUBLIC_*`.
 - Migracije i probni podaci su u `supabase/`. Prijava u CLI: `npx supabase login`, pa `npx supabase link --project-ref <ref>`.
 - `npm run db:push` primjenjuje samo migracije na povezani projekat. `npm run db:push:demo` uz njih dodaje i probne farme; ne pokretati ga na bazi koju koriste pravi kupci. `npm run db:test` pokreće RLS testove (sve se poništava, ništa ne ostaje u bazi).
-- `npm run e2e` radi na probnim podacima (ključevi se isključuju), `npm run e2e:live` na pravoj bazi.
+- `npm run e2e` radi na probnim podacima (ključevi se isključuju), `npm run e2e:live` na pravoj bazi. `npm run e2e:seller` pravi web build sa lažnom adresom baze i sam odgovara na sve zahtjeve (prijava, tabele, slike), pa ne dira pravi projekat; dokazuje izgled i tok ekrana prodavca, a ne pravu bazu.
 
 ## Prijava (Supabase Auth)
 
@@ -32,3 +32,11 @@ Podešavanje u Supabase panelu (projekat → Authentication):
 4. **Slanje emailova**: ugrađeno slanje ide samo članovima tima i oko 2 poruke na sat. Za prave korisnike podesiti vlastiti SMTP (Authentication → Emails → SMTP Settings).
 
 Ručna provjera: `docs/step4-manual-check.md`.
+
+## Odobravanje farmi (admin)
+
+Nova farma prodavca ima `approved = false`. Dok se ne odobri, farmu i njene proizvode vidi samo vlasnik i niko ne može da naruči od nje (to provjerava baza, ne ekran). Prodavac ne može sam da je odobri: kolona `approved` nije u njegovim ovlašćenjima.
+
+Odobravanje u Supabase panelu: **Table Editor → `farms` → red farme → `approved` = true → Save**. Povlačenje odobrenja je isto, sa `false`. Probne farme (bez vlasnika) migracija označava kao odobrene.
+
+Slike farmi i proizvoda su u bucketu `farm-images` (javan za gledanje, samo JPG/PNG/WebP, najviše 2 MB po fajlu). Dodaje i briše samo vlasnik farme, i to u folderu svoje farme.

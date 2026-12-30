@@ -15,6 +15,7 @@ const row: OrderRow = {
   status: 'pending',
   total_cents: 1900,
   created_at: '2026-12-12T09:00:00Z',
+  request_id: null,
   order_items: [
     {
       id: 'i1',
@@ -36,6 +37,7 @@ it('maps an order row with its items (deleted products keep their copy)', () => 
     status: 'pending',
     totalCents: 1900,
     createdAt: '2026-12-12T09:00:00Z',
+    requestId: null,
     lines: [
       { productId: 'p1', name: 'Livadski med', unit: 'tegla 450 g', qty: 2, priceCents: 950 },
       { productId: 'i2', name: 'Obrisan proizvod', unit: 'kg', qty: 1, priceCents: 100 },
@@ -85,5 +87,20 @@ it('rejects with the Serbian message when place_orders fails', async () => {
   const { client } = fakeClient({ rpc: { data: null, error: { message: 'product unavailable' } } });
   await expect(placeOrdersRemote(client, [{ productId: 'a', qty: 1 }], {})).rejects.toThrow(
     'više nije dostupan',
+  );
+});
+
+it('sends the request key so a repeated send returns the first orders', async () => {
+  const { client, rpc } = fakeClient();
+  await placeOrdersRemote(client, [{ productId: 'a', qty: 1 }], { f1: '2026-12-14' }, 'req-1');
+  expect(rpc).toHaveBeenCalledWith(
+    'place_orders',
+    expect.objectContaining({ p_request_id: 'req-1' }),
+  );
+});
+
+it('maps the seller refusal to a clear message', () => {
+  expect(orderErrorMessage({ message: 'sellers cannot place orders', code: '42501' })).toMatch(
+    /Prodavački nalog/,
   );
 });

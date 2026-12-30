@@ -63,13 +63,14 @@ export default function OrdersScreen() {
           user !== null && <Body muted>Još nemaš narudžbi.</Body>}
         {orders.length === 0 && !client && <Body muted>Još nemaš narudžbi.</Body>}
         {orders.map((o) => {
+          // A farm that is not in the catalog (not approved, hidden) must not make the order vanish.
           const farm = catalog.farms.find((f) => f.id === o.farmId);
-          if (!farm) return null;
+          const farmName = farm?.name ?? 'Farma trenutno nije dostupna';
           const s = statusLabel[o.status];
           return (
-            <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farm.name}`}>
+            <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farmName}`}>
               <View style={styles.row}>
-                <Text style={styles.farm}>{farm.name}</Text>
+                <Text style={styles.farm}>{farmName}</Text>
                 <Tag label={s.label} color={s.color} />
               </View>
               {o.lines.map((l) => (
@@ -84,8 +85,9 @@ export default function OrdersScreen() {
                 <Text style={styles.total}>Ukupno {formatEur(o.totalCents)}</Text>
               </View>
               <Body muted style={styles.small}>
-                Preuzimanje {formatPickupDate(o.pickupDate)} · {farm.pickupHours} ·{' '}
-                {farm.pickupAddress}
+                {farm
+                  ? `Preuzimanje ${formatPickupDate(o.pickupDate)} · ${farm.pickupHours} · ${farm.pickupAddress}`
+                  : `Preuzimanje ${formatPickupDate(o.pickupDate)}`}
               </Body>
             </View>
           );

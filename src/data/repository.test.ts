@@ -18,6 +18,7 @@ const farmRow: FarmRow = {
   pickup_days: [1, 2, 3, 4, 5, 6],
   pickup_from_hour: 9,
   pickup_to_hour: 18,
+  approved: true,
 };
 const productRow: ProductRow = {
   id: 'b0000000-0000-4000-8000-000000000001',
@@ -31,12 +32,19 @@ const productRow: ProductRow = {
 };
 
 type Result = { data: unknown; error: { message: string } | null };
-/** Minimal stand-in for supabase.from(t).select(c).order(o).returns() */
-function fakeClient(byTable: Record<string, Result>) {
+/** Minimal stand-in for supabase.from(t).select(c)[.eq(k, v)].order(o).returns(); `filters` records the eq calls. */
+function fakeClient(byTable: Record<string, Result>, filters: [string, unknown][] = []) {
   return {
-    from: (table: string) => ({
-      select: () => ({ order: () => ({ returns: async () => byTable[table] }) }),
-    }),
+    from: (table: string) => {
+      const q = {
+        eq: (k: string, v: unknown) => {
+          filters.push([`${table}.${k}`, v]);
+          return q;
+        },
+        order: () => ({ returns: async () => byTable[table] }),
+      };
+      return { select: () => q };
+    },
   } as unknown as SupabaseClient;
 }
 
@@ -89,4 +97,20 @@ it('throws on a failed request instead of falling back to sample data', async ()
       }),
     ),
   ).rejects.toThrow('Failed to fetch');
+});
+
+it('asks only for approved farms and drops products of farms that are not in the list', async () => {
+  const filters: [string, unknown][] = [];
+  const other = { ...productRow, id: 'b-other', farm_id: 'a-not-approved' };
+  const catalog = await loadCatalog(
+    fakeClient(
+      {
+        farms: { data: [farmRow], error: null },
+        products: { data: [productRow, other], error: null },
+      },
+      filters,
+    ),
+  );
+  expect(filters).toContainEqual(['farms.approved', true]);
+  expect(catalog.products.map((p) => p.id)).toEqual([productRow.id]); // the owner's own waiting farm never reaches buyers' lists
 });

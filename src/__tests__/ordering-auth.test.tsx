@@ -72,6 +72,7 @@ describe('cart with Supabase on', () => {
         { product_id: 'p2', qty: 1 },
       ],
       p_pickup_dates: { f1: '2026-12-11', f2: '2026-12-12' },
+      p_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     expect(router.push).toHaveBeenCalledWith('/orders');
     expect(screen.getByText('Korpa je prazna')).toBeTruthy();
@@ -113,6 +114,7 @@ describe('Moje narudžbe', () => {
     status: 'confirmed',
     total_cents: 1900,
     created_at: '2026-12-10T09:00:00Z',
+    request_id: null,
     order_items: [
       { id: 'i1', product_id: 'p1', name: 'Livadski med', unit: 'tegla', price_cents: 950, qty: 2 },
     ],

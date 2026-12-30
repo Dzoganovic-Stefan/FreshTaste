@@ -6,6 +6,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
 } from 'react';
 
@@ -13,9 +14,11 @@ import type { Catalog } from '@/data/catalog';
 import { useCatalog } from '@/data/catalog-provider';
 import { fetchMyOrders, placeOrdersRemote } from '@/data/orders';
 import type { CartLine, Order } from '@/data/types';
+import { newUuid } from '@/lib/ids';
 
 import { useAuth } from './auth';
 import { buildOrders, type CartAction, cartReducer, groupCart } from './cart-logic';
+import { checkoutFingerprint, parseAttempt, type CheckoutAttempt } from './checkout';
 
 export type OrdersStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -37,6 +40,7 @@ type Store = {
 const StoreContext = createContext<Store | null>(null);
 
 const CART_KEY = 'freshtaste.cart.v1';
+const ATTEMPT_KEY = 'freshtaste.checkout.v1';
 
 /** Stored cart → valid lines for products that still exist in the catalog. */
 export function parseStoredCart(raw: string | null, catalog: Catalog): CartLine[] {
@@ -83,15 +87,21 @@ export function StoreProvider({
   const [cart, dispatch] = useReducer(cartReducer, initialCart);
   const [hydrated, setHydrated] = useState(!persistCart);
   const [startCatalog] = useState(catalog);
+  // Key of the checkout in progress. Kept with the cart, so a retry after a restart reuses it.
+  const attempt = useRef<CheckoutAttempt | null>(null);
 
   useEffect(() => {
     if (!persistCart) return;
     let cancelled = false;
-    AsyncStorage.getItem(CART_KEY)
-      .then((raw) => parseStoredCart(raw, startCatalog))
-      .catch(() => [] as CartLine[])
-      .then((lines) => {
+    Promise.all([AsyncStorage.getItem(CART_KEY), AsyncStorage.getItem(ATTEMPT_KEY)])
+      .then(([cartRaw, attemptRaw]) => ({
+        lines: parseStoredCart(cartRaw, startCatalog),
+        stored: parseAttempt(attemptRaw),
+      }))
+      .catch(() => ({ lines: [] as CartLine[], stored: null }))
+      .then(({ lines, stored }) => {
         if (cancelled) return;
+        attempt.current ??= stored;
         dispatch({ type: 'replace', lines });
         setHydrated(true);
       });
@@ -137,10 +147,29 @@ export function StoreProvider({
   const placeOrders = useCallback(
     async (pickupDates: Record<string, string | undefined>) => {
       if (client && userId) {
-        await placeOrdersRemote(client, cart, pickupDates);
+        const fingerprint = checkoutFingerprint(cart, pickupDates);
+        if (attempt.current?.fingerprint !== fingerprint) {
+          attempt.current = { fingerprint, requestId: newUuid() };
+          if (persistCart) {
+            AsyncStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt.current)).catch(() => {});
+          }
+        }
+        const { requestId } = attempt.current;
+        let fresh: Order[] | null = null;
+        try {
+          await placeOrdersRemote(client, cart, pickupDates, requestId);
+        } catch (e) {
+          // The answer may have been lost on the way. Reload the orders first: if the earlier
+          // send went through, the buyer sees it and the cart is done.
+          fresh = await fetchMyOrders(client).catch(() => null);
+          if (fresh) setFetched({ userId, status: 'ready', orders: fresh });
+          if (!fresh?.some((o) => o.requestId === requestId)) throw e;
+        }
+        attempt.current = null;
+        if (persistCart) AsyncStorage.removeItem(ATTEMPT_KEY).catch(() => {});
         dispatch({ type: 'clear' });
         try {
-          setFetched({ userId, status: 'ready', orders: await fetchMyOrders(client) });
+          setFetched({ userId, status: 'ready', orders: fresh ?? (await fetchMyOrders(client)) });
         } catch {
           setFetched({ userId, status: 'error', orders: [] });
         }
@@ -151,7 +180,7 @@ export function StoreProvider({
       setLocalOrders((o) => [...created, ...o]);
       dispatch({ type: 'clear' });
     },
-    [cart, catalog, client, userId],
+    [cart, catalog, client, userId, persistCart],
   );
 
   const value = useMemo(

@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CartLine, Order, OrderStatus } from './types';
 
 export const ORDER_COLUMNS =
-  'id, farm_id, pickup_date, status, total_cents, created_at, order_items(id, product_id, name, unit, price_cents, qty)';
+  'id, farm_id, pickup_date, status, total_cents, created_at, request_id, order_items(id, product_id, name, unit, price_cents, qty)';
 
 export type OrderRow = {
   id: string;
@@ -12,6 +12,7 @@ export type OrderRow = {
   status: OrderStatus;
   total_cents: number;
   created_at: string;
+  request_id: string | null;
   order_items: {
     id: string;
     product_id: string | null;
@@ -37,6 +38,7 @@ export function mapOrder(r: OrderRow): Order {
     pickupDate: r.pickup_date,
     status: r.status,
     createdAt: r.created_at,
+    requestId: r.request_id,
   };
 }
 
@@ -58,6 +60,12 @@ export function orderErrorMessage(e: { message: string; code?: string }): string
   if (m.includes('product unavailable')) {
     return 'Neki proizvod u korpi više nije dostupan. Ukloni ga i pokušaj ponovo.';
   }
+  if (m.includes('sellers cannot place') || e.code === '42501') {
+    return 'Prodavački nalog ne može da naručuje. Prijavi se kao kupac.';
+  }
+  if (m.includes('request id')) {
+    return 'Korpa se promijenila. Pokušaj ponovo.';
+  }
   if (m.includes('pickup date')) {
     return 'Izabrani termin preuzimanja više nije dostupan. Izaberi drugi.';
   }
@@ -75,12 +83,15 @@ export async function placeOrdersRemote(
   client: SupabaseClient,
   cart: CartLine[],
   pickupDates: Record<string, string | undefined>,
+  requestId?: string,
 ): Promise<void> {
   const { error } = await client.rpc('place_orders', {
     p_lines: cart.map((l) => ({ product_id: l.productId, qty: l.qty })),
     p_pickup_dates: Object.fromEntries(
       Object.entries(pickupDates).filter((e): e is [string, string] => !!e[1]),
     ),
+    // Same key for the same cart and dates: a repeated send returns the first orders.
+    ...(requestId ? { p_request_id: requestId } : {}),
   });
   if (error) throw new Error(orderErrorMessage(error));
 }
