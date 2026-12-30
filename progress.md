@@ -8,14 +8,18 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - Done: step 8 cart + pickup + orders on sample data, in-memory (merged, PR #5). With the database it is unresolved (see step 4).
 - Done: step 3, merged 2026-12-27 (PR #6): schema, RLS, `place_orders`, seed applied to Stefan's project `fresh_taste`; checks.md `pass`. Branch also fixes `format:check` (config.jsonc formatted, lint-staged covers .jsonc).
 - Step 4 merged 2026-12-27 (PR #7), before the manual check. Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
-- Running: step 7a Moja farma + step 7 Moji proizvodi / Dodaj proizvod on branch `step-7-seller-products` (from main 3972343, not merged). Code, tests, e2e and migration are written; the migration is NOT applied to the real project and waits for Stefan's OK (see Next action).
+- Running: step 7a Moja farma + step 7 Moji proizvodi / Dodaj proizvod on branch `step-7-seller-products` (from main 3972343, not merged). Code, tests, e2e and migration are done. The migration was applied to the real project on 2026-12-30 with Stefan's OK and `npm run db:test` passed there (checks.md row 7db). Lost-answer fix in `src/data/seller.ts` done.
 - Blocked: nothing. Step 4 waits for Stefan's manual check. Stefan merges, not Claude.
-- Before the pilot: `place_orders` must reject sellers and must not create a second order when the app retries after a lost response. Written in migration `20261229120000_seller_approval_images.sql` (branch step-7-seller-products), not applied yet. Applying it drops the old `place_orders(jsonb, jsonb)`, so the app on `main` cannot order after that: apply it only together with this branch's app.
+- Before the pilot: `place_orders` must reject sellers and must not create a second order when the app retries after a lost response. Done in migration `20261229120000_seller_approval_images.sql`, applied to the real project on 2026-12-30. It dropped the old `place_orders(jsonb, jsonb)`: THE APP ON `main` CANNOT ORDER until branch step-7-seller-products is merged. Merge this branch soon, and do not use `main` for ordering tests before that.
 - Not started: 9 seller orders (with phone, see plan.md), 10 push + counter, 10a account deletion, 11 final check.
 - Status snapshot of 2026-12-27: docs/status.md and docs/status-map.html (written before the preparation for merging; where they say `npm run check` fails or app.json is uncommitted, that is fixed on step-4-auth).
 - 2026-12-27: `npm run check` exit 0 on step-3-supabase (13 suites, 55 tests) and on step-4-auth (17 suites, 103 tests).
 
 - 2026-12-29: `npm run check` exit 0 on step-7-seller-products (24 suites, 248 tests). `npm run e2e` 19/19 ok (sample data). `npm run e2e:seller` all ok (fake backend, see checks.md rows 7a/7). Local PGlite stand-in: migrations + seed + supabase/tests/rls.sql = `RLS_TESTS_PASSED: 99 checks`. Not the real project.
+- 2026-12-30: Stefan approved applying the migration. Done in order: `db push --remote --dry-run` (only this migration), the whole migration in `begin; … rollback;` (afterwards no `farms.approved` and no bucket), `db push --remote --yes` without seed, `npm run db:test` on the real project = `RLS_TESTS_PASSED: 99 checks`, read-only look: 6 demo farms all `approved = true`, bucket `farm-images` public/2 MB/jpeg+png+webp, 3 storage policies, single `place_orders` with `p_request_id`. Nothing else was written to the real database. CLI 3.8 targets a local Docker stack by default, so `--remote` is required (`npm run db:push` has it).
+- 2026-12-30: Lost-answer fix (Stefan's request). A write whose answer never arrived (network, 5xx, 408, thrown error) may have gone through, so the new picture is deleted only when the server answered 4xx (`src/data/outcome.ts`). Otherwise the row is read again: found = saved; not found = the file is kept. A repeated save of a new product finds its row by `photo_url` (clients may not choose `id`, the column grants forbid it) and edits it instead of adding a second one; the product form keeps the uploaded picture between presses. A repeated farm insert that meets the first farm (23505) continues as an update. After review the fix was tightened: a row seen by one press is remembered for the next ones (`SaveAttempt.row`), so a failed upload, a lost edit or a refused edit after a lost insert cannot lead to a second insert; a 4xx refusal deletes the new file only if reading the row shows it does not use that file (a refusal of one write says nothing about an earlier unanswered one); the farm screen keeps a picture selected when it was not saved, so the next press sends it again. `npm run check` exit 0 (24 suites, 275 tests), `npm run e2e:seller` exit 0 (47 checks, fake backend). The e2e does not exercise lost answers; the unit and screen tests do.
+- Known limit: duplicates are not impossible. If the first insert reaches the server only after the repeat has looked for it, two rows can still appear. Closing that needs a rule in the database (for example a unique `(farm_id, photo_url)`), which is a new migration and needs Stefan's separate OK.
+- Known limit of the fix: if the outcome stays unknown and the seller leaves the form, the uploaded picture stays in the bucket with no product (a harmless orphan of at most 2 MB). A cleanup of such files would need a server-side job.
 
 ## Outputs
 
@@ -61,12 +65,13 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - Manual city entry for buyer location is not built.
 - Step 4 manual check (real email link and code on web and phone) not done.
 - Seller screens exist on branch step-7-seller-products (not merged). Seller orders (step 9) do not exist yet.
-- Migration `20261229120000_seller_approval_images.sql`: not applied, `npm run db:test` not run against it. Stefan linked the Supabase CLI on this Mac on 2026-12-29 (`supabase/.temp` exists); a login/link status check is still the first step of the apply.
+- Real project and `main` are out of step: the migration is applied, but `main` still has the old app that calls the dropped `place_orders`. Ordering on `main` is broken until this branch is merged.
+- `npm run e2e:live` has not been run against the migrated project (not covered by Stefan's approval).
 - Step 7 and 7a manual check (docs/step7-manual-check.md) not done: a picture has not been stored in the real bucket yet.
 
 ## Next action
 
-- Stefan: read the migration (supabase/migrations/20261229120000_seller_approval_images.sql) and say yes or no to applying it. Order after yes: (1) check CLI login and link, (2) optional dry run on the real database inside `begin; … rollback;`, approved separately, (3) `npx supabase db push` WITHOUT `--include-seed`, (4) `npm run db:test`, (5) record the result in checks.md row 7db.
-- Stefan: after that, run docs/step7-manual-check.md and report; then rows 7a and 7 can become `pass`.
+- Stefan: review and merge branch `step-7-seller-products` (ordering on `main` is broken until then, see Open issues).
+- Stefan: run docs/step7-manual-check.md and report; then rows 7a and 7 can become `pass`. Optionally say yes to `npm run e2e:live` (read-only) first.
 - Stefan: run docs/step4-manual-check.md (step 4 stays `unresolved`).
 - Next build: step 9 seller orders (with phone), then 10, 10a, 11.

@@ -50,7 +50,7 @@ Kasnije (NIJE u MVP): mapa, nagrade/stamp kartica, dostava, online plaćanje.
 4. Slika: najviše 2 MB na serveru (bucket), prije slanja se smanjuje na 1280 px i šalje kao JPEG bez GPS/EXIF podataka.
 5. Nova farma čeka odobrenje (`farms.approved`, podrazumijevano false). Odobrava Stefan u Supabase panelu; prodavac ne može sam, to provjerava baza (RLS i ovlašćenja po kolonama).
 6. `place_orders` odbija prodavce i proizvode farmi koje nisu odobrene; isti ključ narudžbe (`request_id`) za istu korpu i iste termine vraća prve narudžbe umjesto novih.
-7. Migracija `20261229120000_seller_approval_images.sql` briše staru `place_orders(jsonb, jsonb)`, pa aplikacija sa `main` ne može da naručuje poslije nje. Primjenjuje se tek kad je aplikacija sa grane `step-7-seller-products` gotova i `npm run check` prolazi, uz Stefanovo odobrenje.
+7. Migracija `20261229120000_seller_approval_images.sql` briše staru `place_orders(jsonb, jsonb)`, pa aplikacija sa `main` ne može da naručuje dok se grana `step-7-seller-products` ne spoji. Primijenjena je na pravu bazu 2026-12-30, uz Stefanovo odobrenje.
 
 ## Numeracija
 
