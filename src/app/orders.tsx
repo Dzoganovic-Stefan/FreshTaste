@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +8,7 @@ import { formatEur } from '@/lib/format';
 import { formatPickupDate } from '@/lib/pickup';
 import { useAuth } from '@/state/auth';
 import { useStore } from '@/state/store';
+import { useAutoRefresh } from '@/state/use-auto-refresh';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
 import { Button } from '@/ui/button';
 import { IconButton } from '@/ui/icon-button';
@@ -23,10 +24,33 @@ export const statusLabel: Record<OrderStatus, { label: string; color: string }> 
 };
 
 export default function OrdersScreen() {
-  const { orders, ordersStatus, refreshOrders } = useStore();
-  const { client, user, ready } = useAuth();
+  const { orders, ordersStatus, refreshOrders, syncOrders } = useStore();
+  const { client, user, profile, profileError, ready, reloadProfile } = useAuth();
   const { catalog } = useCatalog();
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const isSeller = profile?.role === 'seller';
+  // Statuses and replies refresh quietly when the screen opens and every 30 s while it is open.
+  useAutoRefresh(syncOrders, !isSeller);
+
+  // A signed-in user's role decides which screen this is, so wait for it: no flash of the buyer screen.
+  if (client && user && !profile) {
+    return (
+      <SafeAreaView style={styles.screen}>
+        <ScrollView contentContainerStyle={styles.content}>
+          {profileError ? (
+            <>
+              <Body muted>Ne mogu da učitam tvoj profil. Provjeri vezu i pokušaj ponovo.</Body>
+              <Button label="Učitaj profil" onPress={() => void reloadProfile()} />
+            </>
+          ) : (
+            <Body muted>Učitavam…</Body>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+  // A seller's orders are the orders OF THEIR FARM.
+  if (isSeller) return <Redirect href="/seller/orders" />;
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -89,6 +113,18 @@ export default function OrdersScreen() {
                   ? `Preuzimanje ${formatPickupDate(o.pickupDate)} · ${farm.pickupHours} · ${farm.pickupAddress}`
                   : `Preuzimanje ${formatPickupDate(o.pickupDate)}`}
               </Body>
+              {o.buyerNote ? (
+                <View style={styles.quote} accessibilityLabel={`Tvoja poruka: ${o.buyerNote}`}>
+                  <Text style={styles.quoteLabel}>Tvoja poruka farmi</Text>
+                  <Text style={styles.quoteText}>{o.buyerNote}</Text>
+                </View>
+              ) : null}
+              {o.sellerNote ? (
+                <View style={styles.quote} accessibilityLabel={`Odgovor farme: ${o.sellerNote}`}>
+                  <Text style={styles.quoteLabel}>Odgovor farme</Text>
+                  <Text style={styles.quoteText}>{o.sellerNote}</Text>
+                </View>
+              ) : null}
             </View>
           );
         })}
@@ -114,4 +150,7 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: 1, borderTopColor: colors.photo, paddingTop: 8 },
   total: { fontFamily: fonts.bodyBlack, fontSize: 15, color: colors.ink },
   small: { fontSize: 13 },
+  quote: { backgroundColor: colors.cream, borderRadius: radii.button, padding: 12, gap: 2 },
+  quoteLabel: { fontFamily: fonts.bodyBlack, fontSize: 12, color: colors.muted },
+  quoteText: { fontFamily: fonts.body, fontSize: 15, color: colors.ink },
 });

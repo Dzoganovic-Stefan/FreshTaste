@@ -18,7 +18,7 @@ import { newUuid } from '@/lib/ids';
 
 import { useAuth } from './auth';
 import { buildOrders, type CartAction, cartReducer, groupCart } from './cart-logic';
-import { checkoutFingerprint, parseAttempt, type CheckoutAttempt } from './checkout';
+import { checkoutFingerprint, cleanNotes, parseAttempt, type CheckoutAttempt } from './checkout';
 
 export type OrdersStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -31,10 +31,19 @@ type Store = {
   /** Reload the signed-in user's orders from Supabase (retry after an error). */
   refreshOrders: () => void;
   /**
+   * Silent reload (when the orders screen opens and every 30 s): no loading state, and a failure keeps
+   * the orders that are already shown.
+   */
+  syncOrders: () => Promise<void>;
+  /**
    * Creates one order per farm and clears the cart. Signed in: through public.place_orders in
    * Supabase. Sample mode (no keys): in memory. Rejects with a message meant for the screen.
+   * `notes`: an optional message per farm id ("Dolazimo između 10 i 13").
    */
-  placeOrders: (pickupDates: Record<string, string | undefined>) => Promise<void>;
+  placeOrders: (
+    pickupDates: Record<string, string | undefined>,
+    notes?: Record<string, string | undefined>,
+  ) => Promise<void>;
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -118,6 +127,8 @@ export function StoreProvider({
   const [localOrders, setLocalOrders] = useState<Order[]>([]);
   const [fetched, setFetched] = useState<Fetched | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  // Counts local changes (a placed order). A silent reload that STARTED before one is dropped.
+  const changes = useRef(0);
 
   useEffect(() => {
     if (!client || !userId) return;
@@ -144,20 +155,42 @@ export function StoreProvider({
     setReloadTick((n) => n + 1);
   }, []);
 
+  const syncOrders = useCallback(async () => {
+    if (!client || !userId) return;
+    const started = changes.current;
+    try {
+      const orders = await fetchMyOrders(client);
+      if (started === changes.current) setFetched({ userId, status: 'ready', orders });
+    } catch {
+      // keep what is shown; the next round tries again
+    }
+  }, [client, userId]);
+
   const placeOrders = useCallback(
-    async (pickupDates: Record<string, string | undefined>) => {
+    async (
+      pickupDates: Record<string, string | undefined>,
+      notes?: Record<string, string | undefined>,
+    ) => {
+      const groups = groupCart(cart, catalog);
+      const farmNotes = cleanNotes(
+        notes,
+        groups.map((g) => g.farm.id),
+      );
       if (client && userId) {
+        changes.current += 1;
         const fingerprint = checkoutFingerprint(cart, pickupDates);
         if (attempt.current?.fingerprint !== fingerprint) {
           attempt.current = { fingerprint, requestId: newUuid() };
-          if (persistCart) {
-            AsyncStorage.setItem(ATTEMPT_KEY, JSON.stringify(attempt.current)).catch(() => {});
-          }
         }
+        // The key is fixed BEFORE the first await, so two quick presses share one key.
         const { requestId } = attempt.current;
+        const stored = JSON.stringify(attempt.current);
+        // Written on every press (an earlier write may have failed) and awaited, so a restart right
+        // after the send still finds the key. If the write fails the order is sent anyway.
+        if (persistCart) await AsyncStorage.setItem(ATTEMPT_KEY, stored).catch(() => {});
         let fresh: Order[] | null = null;
         try {
-          await placeOrdersRemote(client, cart, pickupDates, requestId);
+          await placeOrdersRemote(client, cart, pickupDates, requestId, farmNotes);
         } catch (e) {
           // The answer may have been lost on the way. Reload the orders first: if the earlier
           // send went through, the buyer sees it and the cart is done.
@@ -168,6 +201,7 @@ export function StoreProvider({
         attempt.current = null;
         if (persistCart) AsyncStorage.removeItem(ATTEMPT_KEY).catch(() => {});
         dispatch({ type: 'clear' });
+        changes.current += 1;
         try {
           setFetched({ userId, status: 'ready', orders: fresh ?? (await fetchMyOrders(client)) });
         } catch {
@@ -176,7 +210,7 @@ export function StoreProvider({
         return;
       }
       if (client) throw new Error('Prijavi se da naručiš.');
-      const created = buildOrders(groupCart(cart, catalog), pickupDates, new Date(), newId);
+      const created = buildOrders(groups, pickupDates, new Date(), newId, farmNotes);
       setLocalOrders((o) => [...created, ...o]);
       dispatch({ type: 'clear' });
     },
@@ -184,8 +218,8 @@ export function StoreProvider({
   );
 
   const value = useMemo(
-    () => ({ cart, dispatch, orders, ordersStatus, refreshOrders, placeOrders }),
-    [cart, orders, ordersStatus, refreshOrders, placeOrders],
+    () => ({ cart, dispatch, orders, ordersStatus, refreshOrders, syncOrders, placeOrders }),
+    [cart, orders, ordersStatus, refreshOrders, syncOrders, placeOrders],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

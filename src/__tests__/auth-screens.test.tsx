@@ -21,6 +21,8 @@ jest.mock('expo-router', () => ({
     navigate: jest.fn(),
     canGoBack: () => false,
   },
+  useFocusEffect: (effect: () => void | (() => void)) =>
+    jest.requireActual('@/test-focus').useFocusEffect(effect),
   useLocalSearchParams: jest.fn(() => ({})),
 }));
 
@@ -143,12 +145,15 @@ describe('account screen', () => {
     expect(await screen.findByRole('button', { name: 'Prijavi se' })).toBeTruthy();
   });
 
-  it('seller sees the role label and a note', async () => {
+  it('seller sees the role label and the farm orders button (not "Moje narudžbe")', async () => {
     await renderApp(<AccountScreen />, undefined, { client: fakeClient().client, ...seller });
     expect(screen.getByText('Prodavac')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Moja farma' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Moji proizvodi' })).toBeTruthy();
-    expect(screen.getByText(/Narudžbe za tvoju farmu/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Narudžbe farme' }));
+    expect(router.push).toHaveBeenCalledWith('/seller/orders');
+    expect(screen.queryByRole('button', { name: /Moje narudžbe/ })).toBeNull();
+    expect(screen.queryByText(/narednim koracima/)).toBeNull();
   });
 
   it('sample mode: no login, orders still reachable', async () => {

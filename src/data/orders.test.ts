@@ -38,6 +38,8 @@ it('maps an order row with its items (deleted products keep their copy)', () => 
     totalCents: 1900,
     createdAt: '2026-12-12T09:00:00Z',
     requestId: null,
+    buyerNote: null,
+    sellerNote: null,
     lines: [
       { productId: 'p1', name: 'Livadski med', unit: 'tegla 450 g', qty: 2, priceCents: 950 },
       { productId: 'i2', name: 'Obrisan proizvod', unit: 'kg', qty: 1, priceCents: 100 },

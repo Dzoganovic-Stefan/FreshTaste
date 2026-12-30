@@ -48,4 +48,13 @@ export type Order = {
   createdAt: string; // ISO
   /** Checkout attempt key (orders made by place_orders); lets the app recognise an order that did go through. */
   requestId?: string | null;
+  /** The buyer's one message to the farm (at most 300 characters). */
+  buyerNote?: string | null;
+  /** The farm's one reply (at most 300 characters). */
+  sellerNote?: string | null;
 };
+
+/** An order as the farm sees it: with the buyer's name and email. */
+export type FarmOrder = Order & { buyerName: string; buyerEmail: string | null };
+
+export const NOTE_MAX = 300;

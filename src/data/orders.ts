@@ -1,9 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { CartLine, Order, OrderStatus } from './types';
+import type { CartLine, FarmOrder, Order, OrderStatus } from './types';
 
-export const ORDER_COLUMNS =
-  'id, farm_id, pickup_date, status, total_cents, created_at, request_id, order_items(id, product_id, name, unit, price_cents, qty)';
+const ITEM_COLUMNS = 'order_items(id, product_id, name, unit, price_cents, qty)';
+
+export const ORDER_COLUMNS = `id, farm_id, pickup_date, status, total_cents, created_at, request_id, buyer_note, seller_note, ${ITEM_COLUMNS}`;
+
+/** What the farm reads: the same plus the buyer's name and email (RLS: only its own orders). */
+export const FARM_ORDER_COLUMNS = `id, farm_id, buyer_name, buyer_email, pickup_date, status, total_cents, created_at, request_id, buyer_note, seller_note, ${ITEM_COLUMNS}`;
 
 export type OrderRow = {
   id: string;
@@ -13,6 +17,8 @@ export type OrderRow = {
   total_cents: number;
   created_at: string;
   request_id: string | null;
+  buyer_note?: string | null;
+  seller_note?: string | null;
   order_items: {
     id: string;
     product_id: string | null;
@@ -22,6 +28,8 @@ export type OrderRow = {
     qty: number;
   }[];
 };
+
+export type FarmOrderRow = OrderRow & { buyer_name: string; buyer_email: string | null };
 
 export function mapOrder(r: OrderRow): Order {
   return {
@@ -39,7 +47,13 @@ export function mapOrder(r: OrderRow): Order {
     status: r.status,
     createdAt: r.created_at,
     requestId: r.request_id,
+    buyerNote: r.buyer_note ?? null,
+    sellerNote: r.seller_note ?? null,
   };
+}
+
+export function mapFarmOrder(r: FarmOrderRow): FarmOrder {
+  return { ...mapOrder(r), buyerName: r.buyer_name, buyerEmail: r.buyer_email ?? null };
 }
 
 /** Orders of the signed-in user (RLS limits the rows), newest first. */
@@ -66,6 +80,9 @@ export function orderErrorMessage(e: { message: string; code?: string }): string
   if (m.includes('request id')) {
     return 'Korpa se promijenila. Pokušaj ponovo.';
   }
+  if (m.includes('note') && (m.includes('too long') || m.includes('invalid'))) {
+    return 'Poruka farmi nije ispravna: najviše 300 znakova.';
+  }
   if (m.includes('pickup date')) {
     return 'Izabrani termin preuzimanja više nije dostupan. Izaberi drugi.';
   }
@@ -84,6 +101,7 @@ export async function placeOrdersRemote(
   cart: CartLine[],
   pickupDates: Record<string, string | undefined>,
   requestId?: string,
+  notes?: Record<string, string>,
 ): Promise<void> {
   const { error } = await client.rpc('place_orders', {
     p_lines: cart.map((l) => ({ product_id: l.productId, qty: l.qty })),
@@ -92,6 +110,8 @@ export async function placeOrdersRemote(
     ),
     // Same key for the same cart and dates: a repeated send returns the first orders.
     ...(requestId ? { p_request_id: requestId } : {}),
+    // One optional message per farm; left out when there is none, so the call stays as before.
+    ...(notes && Object.keys(notes).length > 0 ? { p_notes: notes } : {}),
   });
   if (error) throw new Error(orderErrorMessage(error));
 }

@@ -56,6 +56,7 @@ export function buildOrders(
   pickupDates: Record<string, string | undefined>,
   now: Date,
   newId: () => string,
+  notes: Record<string, string> = {},
 ): Order[] {
   return groups.map((g) => {
     const pickupDate = pickupDates[g.farm.id];
@@ -74,6 +75,8 @@ export function buildOrders(
       pickupDate,
       status: 'pending',
       createdAt: now.toISOString(),
+      buyerNote: notes[g.farm.id] ?? null,
+      sellerNote: null,
     };
   });
 }

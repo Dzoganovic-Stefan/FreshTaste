@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCatalog } from '@/data/catalog-provider';
+import { NOTE_MAX } from '@/data/types';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate, nextPickupDates } from '@/lib/pickup';
 import { useAuth } from '@/state/auth';
@@ -14,6 +15,7 @@ import { Button } from '@/ui/button';
 import { FarmIcon } from '@/ui/farm-icon';
 import { NavIcon } from '@/ui/nav-icon';
 import { Squish } from '@/ui/squish';
+import { TextField } from '@/ui/text-field';
 import { Body, Heading } from '@/ui/text';
 
 export default function CartScreen() {
@@ -21,6 +23,8 @@ export default function CartScreen() {
   const { catalog } = useCatalog();
   const groups = useMemo(() => groupCart(cart, catalog), [cart, catalog]);
   const [dates, setDates] = useState<Record<string, string | undefined>>({});
+  // One optional message per farm. It is not part of the checkout key (see state/checkout.ts).
+  const [notes, setNotes] = useState<Record<string, string | undefined>>({});
   const total = groups.reduce((s, g) => s + g.subtotalCents, 0);
   const missing = groups.filter((g) => !dates[g.farm.id]).length;
   const { client, user, profile, profileError, ready, reloadProfile } = useAuth();
@@ -45,8 +49,9 @@ export default function CartScreen() {
     setError(null);
     setBusy(true);
     try {
-      await placeOrders(dates);
+      await placeOrders(dates, notes);
       setDates({});
+      setNotes({});
       router.push('/orders');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Narudžba nije poslata. Pokušaj ponovo.');
@@ -142,6 +147,15 @@ export default function CartScreen() {
             <Text style={styles.hours}>
               {g.farm.pickupHours} · ukupno {formatEur(g.subtotalCents)}
             </Text>
+            <TextField
+              label="Poruka farmi (nije obavezna)"
+              accessibilityLabel={`Poruka farmi: ${g.farm.name}`}
+              placeholder="Dolazimo između 10 i 13"
+              value={notes[g.farm.id] ?? ''}
+              onChangeText={(t) => setNotes((s) => ({ ...s, [g.farm.id]: t }))}
+              maxLength={NOTE_MAX}
+              editable={!busy}
+            />
           </View>
         ))}
 
@@ -155,8 +169,8 @@ export default function CartScreen() {
           </Body>
           {isSeller && (
             <Body muted style={styles.small}>
-              Tvoj nalog je prodavački: narudžbe za tvoju farmu stižu u narednim koracima. Za
-              kupovinu napravi nalog kupca sa drugim emailom.
+              Tvoj nalog je prodavački: narudžbe za tvoju farmu vidiš u Nalogu, u „Narudžbe farme“.
+              Za kupovinu napravi nalog kupca sa drugim emailom.
             </Body>
           )}
           {profileError && (
@@ -170,6 +184,9 @@ export default function CartScreen() {
             </Body>
           )}
           {error && <Text style={styles.error}>{error}</Text>}
+          <Body muted style={styles.small}>
+            Farma vidi tvoje ime, email i poruku.
+          </Body>
           <Button label={cta.label} disabled={cta.disabled} onPress={cta.onPress} />
         </View>
       </ScrollView>
