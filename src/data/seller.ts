@@ -235,6 +235,8 @@ export function productErrorMessage(e: { message: string; code?: string }): stri
   return 'Proizvod nije sačuvan. Provjeri vezu i pokušaj ponovo.';
 }
 
+/** Postgres "unique_violation": the unique index on (farm_id, photo_url). */
+const UNIQUE_VIOLATION = '23505';
 const PRODUCT_NOT_SAVED = 'Proizvod nije sačuvan. Provjeri vezu i pokušaj ponovo.';
 const PRODUCT_UNKNOWN =
   'Ne znamo da li je proizvod sačuvan jer je veza pala. Provjeri vezu i pritisni dugme za čuvanje ponovo: prije slanja provjerimo da li proizvod već postoji.';
@@ -346,28 +348,43 @@ export async function saveProduct(
     if (found) current = attempt.row = found;
   }
 
-  const table = client.from('products');
   const resent = !!attempt.sent; // an earlier send with this file got no answer
   attempt.sent = true;
-  const res = await send(() =>
-    current
-      ? table
-          .update({ ...fields, ...(url ? { photo_url: url } : {}) })
-          .eq('id', current.id)
-          .select(PRODUCT_COLUMNS)
-          .single<ProductRow>()
-      : table
-          .insert({ farm_id: farmId, ...fields, photo_url: url })
-          .select(PRODUCT_COLUMNS)
-          .single<ProductRow>(),
-  );
-  const outcome = writeOutcome(res);
+  const write = (row: Product | null) =>
+    send(() => {
+      const table = client.from('products'); // one builder per write
+      return row
+        ? table
+            .update({ ...fields, ...(url ? { photo_url: url } : {}) })
+            .eq('id', row.id)
+            .select(PRODUCT_COLUMNS)
+            .single<ProductRow>()
+        : table
+            .insert({ farm_id: farmId, ...fields, photo_url: url })
+            .select(PRODUCT_COLUMNS)
+            .single<ProductRow>();
+    });
+  let res = await write(current);
+  let outcome = writeOutcome(res);
+
+  // "Unique violation" on an insert: a product with this very picture is already in the farm (an
+  // earlier press wrote it, or a send still in flight did). That is the product we are saving: read
+  // that row and edit it, and never delete its picture. If the row cannot be read, the error is
+  // thrown with the picture and the attempt kept, so the next press tries again.
+  if (outcome === 'rejected' && res.error?.code === UNIQUE_VIOLATION && url && !current) {
+    const found = await lookup({ farmId, photoUrl: url });
+    if (!found) throw new Error(PRODUCT_NOT_SAVED);
+    current = attempt.row = found;
+    res = await write(current);
+    outcome = writeOutcome(res);
+  }
 
   if (outcome === 'rejected') {
     if (url) {
       // The refusal is about THIS write. If an earlier send with the same file got no answer, that one
       // may have been applied: only a read that shows the row does not use the file allows deleting it.
-      let unused = current?.photoUrl !== url;
+      // 23505 on an update: another product already holds this picture, so it is in use
+      let unused = current?.photoUrl !== url && res.error?.code !== UNIQUE_VIOLATION;
       if (unused && resent) {
         try {
           const now = await readProduct(
