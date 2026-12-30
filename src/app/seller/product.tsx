@@ -1,9 +1,9 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '@/data/catalog-provider';
-import { saveProduct, validateProduct } from '@/data/seller';
+import { saveProduct, validateProduct, type SaveAttempt } from '@/data/seller';
 import type { OwnFarm, Product } from '@/data/types';
 import { centsToInput, parseEurToCents } from '@/lib/format';
 import type { PreparedImage } from '@/lib/images';
@@ -63,6 +63,8 @@ function ProductForm({ farm, existing }: { farm: OwnFarm; existing: Product | nu
   const [photo, setPhoto] = useState<PreparedImage | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // remembers the uploaded picture between presses, so a repeated save cannot add a second product
+  const attempt = useRef<SaveAttempt>({});
 
   const save = async () => {
     if (busy || !client) return;
@@ -75,7 +77,7 @@ function ProductForm({ farm, existing }: { farm: OwnFarm; existing: Product | nu
     }
     setBusy(true);
     try {
-      await saveProduct(client, farm.id, existing, input, photo);
+      await saveProduct(client, farm.id, existing, input, photo, attempt.current);
       await reload();
       refresh();
       router.replace('/seller/products');

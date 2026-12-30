@@ -260,6 +260,33 @@ describe('Moja farma', () => {
     expect(calls.filter((c) => c.op === 'update').length).toBeGreaterThanOrEqual(2);
   });
 
+  it('keeps the picture selected when its link was not saved, and sends it again on the next press', async () => {
+    let updates = 0;
+    const { client, uploads, calls } = sellerClient({
+      'farms.select': { data: farmRow(true) }, // reading back shows no new cover
+      'farms.update': (c: { payload?: unknown }) => {
+        updates += 1;
+        if (updates === 2) return { error: { message: 'Failed to fetch', code: '' }, status: 0 };
+        const cover = (c.payload as { cover_url?: string }).cover_url;
+        return { data: { ...farmRow(true), ...(cover ? { cover_url: cover } : {}) } };
+      },
+    });
+    await renderSeller(<MyFarmScreen />, client);
+    await screen.findByText('Odobrena');
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Iz galerije' })[0]); // cover
+    await screen.findByLabelText('Naslovna fotografija: izabrana');
+
+    await press('Sačuvaj farmu');
+    expect(await screen.findByText(/Farma je sačuvana, ali slika nije/)).toBeTruthy();
+    expect(screen.getByLabelText('Naslovna fotografija: izabrana')).toBeTruthy(); // still selected
+    expect(uploads).toHaveLength(1);
+
+    await press('Sačuvaj farmu');
+    await waitFor(() => expect(uploads).toHaveLength(2)); // the picture is sent again
+    expect(await screen.findByText('Farma je sačuvana.')).toBeTruthy();
+    expect(calls.filter((c) => c.op === 'update')).toHaveLength(4);
+  });
+
   it('refuses a picture that is not JPG, PNG or WebP', async () => {
     jest
       .mocked(ImagePicker.launchImageLibraryAsync)
@@ -394,7 +421,15 @@ describe('Dodaj proizvod', () => {
       'farms.select': { data: farmRow(true) },
       'products.select': { data: [productRow('p1', 'Livadski med')] },
       'products.insert': { data: productRow('p9', 'Novi med') },
-      'products.update': { data: productRow('p1', 'Livadski med') },
+      // like the real server: the row that comes back carries the picture link that was sent
+      'products.update': (c: { payload?: unknown }) => ({
+        data: {
+          ...productRow('p1', 'Livadski med'),
+          ...((c.payload as { photo_url?: string }).photo_url
+            ? { photo_url: (c.payload as { photo_url: string }).photo_url }
+            : {}),
+        },
+      }),
       ...extra,
     });
   };
@@ -505,7 +540,10 @@ describe('Dodaj proizvod', () => {
   });
 
   it('shows what went wrong and stays on the form', async () => {
-    const { client } = setup({}, { 'products.insert': { error: { message: 'down' } } });
+    const { client } = setup(
+      {},
+      { 'products.insert': { error: { message: 'down' }, status: 400 } },
+    );
     await renderSeller(<ProductFormScreen />, client);
     await screen.findByLabelText('Naziv');
     await press('Iz galerije');
@@ -517,6 +555,48 @@ describe('Dodaj proizvod', () => {
     await press('Dodaj proizvod');
     expect(await screen.findByText(/Proizvod nije sačuvan/)).toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('pressing save again after a lost answer reuses the picture and never adds a second product', async () => {
+    let selects = 0;
+    const { client, calls, uploads, removed } = setup(
+      {},
+      {
+        'products.insert': { error: { message: 'Failed to fetch', code: '' }, status: 0 },
+        'products.update': (c: { payload?: unknown }) => ({
+          data: {
+            ...productRow('p9', 'Novi med'),
+            photo_url: (c.payload as { photo_url: string }).photo_url,
+          },
+        }),
+        'products.select': (c: { single?: boolean; filters: [string, unknown][] }) => {
+          if (!c.single) return { data: [productRow('p1', 'Livadski med')] }; // the list
+          selects += 1; // look-ups by picture link
+          if (selects === 1) return { error: { message: 'Failed to fetch' }, status: 0 };
+          const url = c.filters.find(([k]) => k === 'photo_url')![1] as string;
+          return { data: { ...productRow('p9', 'Novi med'), photo_url: url } }; // it had arrived
+        },
+      },
+    );
+    await renderSeller(<ProductFormScreen />, client);
+    await screen.findByLabelText('Naziv');
+    await fireEvent.press(screen.getByRole('button', { name: 'Iz galerije' }));
+    await screen.findByLabelText('Fotografija proizvoda: izabrana');
+    await fireEvent.changeText(screen.getByLabelText('Naziv'), 'Novi med');
+    await press('Kategorija: Med');
+    await fireEvent.changeText(screen.getByLabelText('Cijena (€)'), '9,50');
+    await press('Jedinica: tegla');
+
+    await press('Dodaj proizvod');
+    expect(await screen.findByText(/Ne znamo da li je proizvod sačuvan/)).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await press('Dodaj proizvod');
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/seller/products'));
+    expect(uploads).toHaveLength(1); // the picture was sent once
+    expect(calls.filter((c) => c.op === 'insert')).toHaveLength(1); // and the product added once
+    expect(calls.filter((c) => c.op === 'update')).toHaveLength(1); // the repeat edited that row
+    expect(removed).toEqual([]);
   });
 
   it('an unknown product id shows a message', async () => {

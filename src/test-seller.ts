@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-type Res = { data?: unknown; error?: { message: string; code?: string } | null };
+type Res = { data?: unknown; error?: { message: string; code?: string } | null; status?: number };
 
 export type Call = {
   table: string;
@@ -76,3 +76,13 @@ export function sellerClient(
 
 export const publicUrl = (path: string) =>
   `https://x.supabase.co/storage/v1/object/public/farm-images/${path}`;
+
+/** The server answered "no" (HTTP 4xx): it did not do the write. */
+export const refused = (code = '42501', status = 403): Res => ({
+  error: { message: 'refused', code },
+  status,
+});
+/** No answer at all: the connection dropped (supabase-js reports status 0 and an empty code). */
+export const lost: Res = { error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 };
+/** The server answered with an error of its own (5xx): it may or may not have done the write. */
+export const serverError = (status = 503): Res => ({ error: { message: 'unavailable' }, status });

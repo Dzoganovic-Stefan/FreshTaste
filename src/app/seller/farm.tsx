@@ -118,8 +118,11 @@ function FarmForm({ farm }: { farm: OwnFarm | null }) {
     setBusy(true);
     try {
       const result = await saveFarm(client, user.id, farm, input(), { logo, cover });
-      setLogo(null);
-      setCover(null);
+      // a picture that was not saved stays selected, so the next press sends it again
+      if (!result.imageError) {
+        setLogo(null);
+        setCover(null);
+      }
       await reload();
       refresh();
       if (result.imageError) {
