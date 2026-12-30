@@ -50,6 +50,14 @@ async function main() {
       'home shows both honeys with farm and km',
     );
     check((await page.getByText('Kajmak').count()) === 0, 'out-of-stock product hidden');
+    check(
+      !(await page.evaluate(() =>
+        [...document.querySelectorAll('button, [role="button"]')].some((el) =>
+          el.querySelector('button, [role="button"]'),
+        ),
+      )),
+      'no button sits inside another button on the home screen',
+    );
     await page.screenshot({ path: path.join(out, 'step5-home-390.png') });
 
     await page.getByLabel('Mliječni').click();
@@ -114,6 +122,17 @@ async function main() {
       .getByRole('button', { name: /^Zelena dolina: / })
       .first()
       .click();
+    check(
+      (await page
+        .getByText('Farma vidi tvoje ime, email i poruku.')
+        .filter({ visible: true })
+        .count()) === 1,
+      'the cart says what the farm sees',
+    );
+    await page
+      .getByLabel('Poruka farmi: Pčelinjak Brdo', { exact: true })
+      .filter({ visible: true })
+      .fill('Dolazimo između 10 i 13');
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-cart-390.png') });
     await page.getByRole('button', { name: 'Naruči' }).click();
@@ -125,6 +144,10 @@ async function main() {
     );
     check(await page.getByText(/Ukupno 19,00\s€/).isVisible(), 'honey order total 19,00 €');
     check(await page.getByText(/Ukupno 4,50\s€/).isVisible(), 'veg order total 4,50 €');
+    check(
+      (await page.getByLabel('Tvoja poruka: Dolazimo između 10 i 13').count()) === 1,
+      'the message to the farm is shown on that order only (sample mode)',
+    );
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
 
