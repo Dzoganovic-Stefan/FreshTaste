@@ -1,10 +1,14 @@
 import { fakeClient } from '@/test-supabase';
 
 import {
+  FARM_ORDER_COLUMNS,
   fetchMyOrders,
+  mapFarmOrder,
   mapOrder,
+  ORDER_COLUMNS,
   orderErrorMessage,
   placeOrdersRemote,
+  type FarmOrderRow,
   type OrderRow,
 } from './orders';
 
@@ -105,4 +109,64 @@ it('maps the seller refusal to a clear message', () => {
   expect(orderErrorMessage({ message: 'sellers cannot place orders', code: '42501' })).toMatch(
     /Prodavački nalog/,
   );
+});
+
+describe('messages (p_notes)', () => {
+  const cart = [{ productId: 'a', qty: 1 }];
+
+  it('sends one message per farm as p_notes, and still no prices', async () => {
+    const { client, rpc } = fakeClient();
+    await placeOrdersRemote(client, cart, { f1: '2026-12-14' }, 'req-1', {
+      f1: 'Dolazimo između 10 i 13',
+    });
+    expect(rpc).toHaveBeenCalledWith('place_orders', {
+      p_lines: [{ product_id: 'a', qty: 1 }],
+      p_pickup_dates: { f1: '2026-12-14' },
+      p_request_id: 'req-1',
+      p_notes: { f1: 'Dolazimo između 10 i 13' },
+    });
+  });
+
+  it.each([[undefined], [{}]])(
+    'leaves p_notes out when there is no message (%j)',
+    async (notes) => {
+      const { client, rpc } = fakeClient();
+      await placeOrdersRemote(client, cart, { f1: '2026-12-14' }, 'req-1', notes);
+      const args = (rpc.mock.calls as unknown as [string, object][])[0][1];
+      expect(Object.keys(args)).not.toContain('p_notes');
+    },
+  );
+
+  it('maps the order columns of both readers, with the messages', () => {
+    expect(ORDER_COLUMNS).toContain('buyer_note');
+    expect(ORDER_COLUMNS).toContain('seller_note');
+    expect(ORDER_COLUMNS).not.toContain('buyer_email'); // the buyer does not need his own email back
+    expect(FARM_ORDER_COLUMNS).toContain('buyer_email');
+    expect(FARM_ORDER_COLUMNS).toContain('buyer_name');
+  });
+
+  it('maps messages and the buyer of an order the farm reads', () => {
+    const farmRow: FarmOrderRow = {
+      ...row,
+      buyer_note: 'Dolazimo u 11',
+      seller_note: 'Čeka vas na kapiji',
+      buyer_name: 'Mila Kupac',
+      buyer_email: 'mila@primjer.me',
+    };
+    expect(mapFarmOrder(farmRow)).toMatchObject({
+      buyerNote: 'Dolazimo u 11',
+      sellerNote: 'Čeka vas na kapiji',
+      buyerName: 'Mila Kupac',
+      buyerEmail: 'mila@primjer.me',
+    });
+    expect(mapFarmOrder({ ...farmRow, buyer_email: undefined as never }).buyerEmail).toBeNull();
+  });
+
+  it.each([
+    ['note too long (at most 300 characters)', 'najviše 300'],
+    ['invalid notes', 'najviše 300'],
+    ['violates check constraint "orders_buyer_note_len"', 'Narudžba nije poslata'],
+  ])('maps note error "%s"', (message, part) => {
+    expect(orderErrorMessage({ message })).toContain(part);
+  });
 });

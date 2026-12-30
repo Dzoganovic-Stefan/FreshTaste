@@ -11,6 +11,7 @@ import { SellerProvider } from '@/state/seller';
 import { SellerGate } from '@/ui/seller-gate';
 import { asText, makeJpeg, toBase64 } from '@/test-jpeg';
 import { publicUrl, sellerClient } from '@/test-seller';
+import { tapOf } from '@/test-tap';
 import { buyer, seller } from '@/test-supabase';
 import { renderApp } from '@/test-utils';
 
@@ -93,18 +94,6 @@ const renderSeller = (ui: React.ReactElement, client: ReturnType<typeof sellerCl
     undefined,
     { client, ...seller },
   );
-
-/**
- * One tap on this element, as a function that can be called twice in the same instant (fireEvent is
- * async and must be awaited one at a time, so it cannot make two taps before a re-render).
- * A React Native Pressable puts its press logic on the host View's `onClick`.
- */
-const tapOf = (el: { props: Record<string, unknown> }): (() => void) => {
-  const onClick = el.props.onClick;
-  if (typeof onClick !== 'function') throw new Error('this element has no onClick');
-  return () =>
-    (onClick as (e: unknown) => void)({ nativeEvent: {}, stopPropagation() {}, persist() {} });
-};
 
 const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
 
