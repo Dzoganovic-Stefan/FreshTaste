@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Redirect, router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '@/data/catalog-provider';
@@ -23,6 +23,9 @@ export default function MyProductsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // The lock is a ref: two quick taps run before React re-renders, so `busyId` is still null for the
+  // second one. The state only drives what the seller sees.
+  const lock = useRef(false);
 
   if (state.status === 'loading') {
     return (
@@ -43,29 +46,46 @@ export default function MyProductsScreen() {
   if (!state.farm) return <Redirect href="/seller/farm" />;
   const { farm, products } = state;
 
-  const run = async (id: string, work: () => Promise<void>) => {
-    if (!client || busyId) return;
+  /**
+   * Starts one change; only one can run at a time. Answers at once whether it started: false when
+   * another change is saving (the seller is told, so a tap is never silently lost) or there is no
+   * connection. The work itself goes on in the background.
+   */
+  const run = (id: string, work: () => Promise<void>): boolean => {
+    if (!client) return false;
+    if (lock.current) {
+      setError('Čuvanje je u toku. Sačekaj da se završi, pa pokušaj ponovo.');
+      return false;
+    }
+    lock.current = true;
     setError(null);
     setBusyId(id);
-    try {
-      await work();
-      await reload();
-      refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Nešto nije uspjelo. Pokušaj ponovo.');
-    } finally {
-      setBusyId(null);
-    }
+    void (async () => {
+      try {
+        await work();
+        await reload();
+        refresh();
+        setError(null); // also clears "saving is in progress" that a second tap may have set
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Nešto nije uspjelo. Pokušaj ponovo.');
+      } finally {
+        lock.current = false;
+        setBusyId(null);
+      }
+    })();
+    return true;
   };
 
   const setStock = (p: Product, inStock: boolean) => {
     if (p.inStock === inStock) return;
-    void run(p.id, () => setProductInStock(client!, p.id, inStock));
+    run(p.id, () => setProductInStock(client!, p.id, inStock));
   };
+  // The confirmation stays open until the delete has really started: if another change is saving,
+  // the seller sees the message and can press "Da, obriši" again.
   const remove = (p: Product) => {
-    setConfirming(null);
-    void run(p.id, () => deleteProduct(client!, p));
+    if (run(p.id, () => deleteProduct(client!, p))) setConfirming(null);
   };
+  const busy = busyId !== null;
 
   return (
     <SellerScreen title="Moji proizvodi">
@@ -76,6 +96,15 @@ export default function MyProductsScreen() {
             Dok farmu ne odobrimo, proizvode vidiš samo ti i niko ne može da naruči.
           </Body>
         </View>
+      )}
+      {busy && (
+        <Text
+          style={styles.saving}
+          accessibilityRole="progressbar"
+          accessibilityLabel="Čuvanje u toku"
+        >
+          Čuvanje u toku…
+        </Text>
       )}
       {error && (
         <Text style={styles.error} accessibilityRole="alert">
@@ -107,7 +136,7 @@ export default function MyProductsScreen() {
               accessibilityLabel={`Ima: ${p.name}`}
               accessibilityState={{ selected: p.inStock }}
               onPress={() => setStock(p, true)}
-              style={[styles.seg, p.inStock && styles.segIn]}
+              style={[styles.seg, p.inStock && styles.segIn, busy && styles.dim]}
             >
               <Text style={styles.segText}>Ima</Text>
             </Squish>
@@ -116,7 +145,7 @@ export default function MyProductsScreen() {
               accessibilityLabel={`Nema: ${p.name}`}
               accessibilityState={{ selected: !p.inStock }}
               onPress={() => setStock(p, false)}
-              style={[styles.seg, !p.inStock && styles.segOut]}
+              style={[styles.seg, !p.inStock && styles.segOut, busy && styles.dim]}
             >
               <Text style={styles.segText}>Nema</Text>
             </Squish>
@@ -193,6 +222,8 @@ const styles = StyleSheet.create({
   },
   segIn: { backgroundColor: colors.mint, borderColor: colors.deepGreen },
   segOut: { backgroundColor: '#F9E0DE', borderColor: colors.danger },
+  dim: { opacity: 0.5 },
+  saving: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.ink },
   segText: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.ink },
   actions: { flexDirection: 'row', gap: 10 },
   flex: { flex: 1 },

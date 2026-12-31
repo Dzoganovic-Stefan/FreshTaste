@@ -13,6 +13,8 @@ jest.mock('expo-router', () => ({
     replace: jest.fn(),
     canGoBack: () => true,
   },
+  useFocusEffect: (effect: () => void | (() => void)) =>
+    jest.requireActual('@/test-focus').useFocusEffect(effect),
 }));
 
 // Thursday 10 Dec 2026, 10:00

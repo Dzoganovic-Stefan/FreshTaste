@@ -21,6 +21,23 @@ export function checkoutFingerprint(
   return `${lines}|${dates}`;
 }
 
+/**
+ * Messages to send: one per farm that is still in the cart, trimmed, empty ones left out.
+ * The message is deliberately NOT part of `checkoutFingerprint`: changing it must not start a new
+ * checkout (the server returns the first orders for the same cart and dates, with the first message).
+ */
+export function cleanNotes(
+  notes: Record<string, string | undefined> | undefined,
+  farmIds: string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of farmIds) {
+    const n = notes?.[id]?.trim();
+    if (n) out[id] = n;
+  }
+  return out;
+}
+
 export type CheckoutAttempt = { fingerprint: string; requestId: string };
 
 /** Reads a stored attempt; anything unexpected counts as "no attempt". */

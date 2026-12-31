@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ImageError, prepareImage, type PreparedImage } from '@/lib/images';
@@ -33,10 +33,15 @@ export function PhotoPicker({
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  // A ref, not state: two quick taps arrive before React has re-rendered, so `busy` is still false for
+  // the second one. It belongs to this picker only: if a browser never answers a cancelled file dialog,
+  // the other pickers keep working and leaving the screen frees this one.
+  const opening = useRef(false);
   const spec = SHAPES[shape];
 
   const pick = async (source: 'camera' | 'library') => {
-    if (busy) return;
+    if (opening.current) return;
+    opening.current = true;
     setBusy(true);
     try {
       if (source === 'camera') {
@@ -63,6 +68,7 @@ export function PhotoPicker({
     } catch (e) {
       onError(e instanceof ImageError ? e.message : 'Slika nije učitana. Pokušaj ponovo.');
     } finally {
+      opening.current = false;
       setBusy(false);
     }
   };

@@ -53,7 +53,9 @@ function makeBackend(me) {
     objects: new Map(), // storage path -> Buffer
     log: [], // "METHOD /path" of every request, for assertions
     posted: { farms: [], products: [] },
-    patched: { farms: [], products: [] },
+    patched: { farms: [], products: [], orders: [] },
+    rpc: [], // bodies of place_orders calls
+    orderReads: 0,
     removed: [],
     catalogUrls: [],
     orders: [],
@@ -85,7 +87,7 @@ function makeBackend(me) {
     in_stock: true,
   };
 
-  async function handle(route) {
+  async function handle(route, who = s.me) {
     const req = route.request();
     const url = new URL(req.url());
     const p = url.pathname;
@@ -113,7 +115,7 @@ function makeBackend(me) {
 
     // --- REST
     if (p === '/rest/v1/profiles') {
-      return send(200, [{ id: s.me.id, role: s.me.role, display_name: s.me.name }]);
+      return send(200, [{ id: who.id, role: who.role, display_name: who.name }]);
     }
     if (p === '/rest/v1/farms') {
       if (method === 'GET') {
@@ -171,7 +173,15 @@ function makeBackend(me) {
         return send(204);
       }
     }
-    if (p === '/rest/v1/orders') return send(200, s.orders);
+    if (p === '/rest/v1/orders' && method === 'GET') {
+      s.orderReads += 1;
+      return ordersGet(who, url, wantsObject, send, eq);
+    }
+    if (p === '/rest/v1/orders' && method === 'PATCH') {
+      return ordersPatch(who, url, body(), send, eq);
+    }
+    if (p === '/rest/v1/rpc/place_orders' && method === 'POST')
+      return placeOrders(who, body(), send);
 
     // --- Storage
     const objectMatch = p.match(/^\/storage\/v1\/object\/(?:public\/)?farm-images\/(.+)$/);
@@ -203,7 +213,113 @@ function makeBackend(me) {
     }
     return send(404, { message: `e2e backend: unhandled ${method} ${p}` });
   }
-  return { state: s, handle, demoFarm, demoProduct };
+  // --- orders: what the database does for the screens of step 9 (RLS, the status trigger, place_orders)
+  const mine = (who) =>
+    who.role === 'seller'
+      ? s.orders.filter((o) => s.farms[0] && o.farm_id === s.farms[0].id)
+      : s.orders.filter((o) => o.buyer_id === who.id);
+  /** Only the columns that were asked for: a buyer never selects the email, so none is returned. */
+  const shape = (o, select) => {
+    const r = { ...o };
+    for (const col of ['buyer_name', 'buyer_email']) if (!select.includes(col)) delete r[col];
+    delete r.buyer_id;
+    return r;
+  };
+  function ordersGet(who, url, wantsObject, send, eq) {
+    const select = url.searchParams.get('select') || '';
+    let rows = mine(who);
+    if (eq('id')) rows = rows.filter((o) => o.id === eq('id'));
+    if (eq('farm_id')) rows = rows.filter((o) => o.farm_id === eq('farm_id'));
+    rows = rows
+      .map((o) => shape(o, select))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (wantsObject) {
+      return rows[0]
+        ? send(200, rows[0])
+        : send(406, { code: 'PGRST116', message: 'The result contains 0 rows' });
+    }
+    return send(200, rows);
+  }
+  const PATH = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['ready', 'cancelled'],
+    ready: ['picked_up', 'cancelled'],
+  };
+  function ordersPatch(who, url, patch, send, eq) {
+    s.patched.orders.push({ query: url.search, patch });
+    if (who.role !== 'seller') {
+      // The buyer's rules in the database: policy `orders_update_buyer` (own order, using status =
+      // pending, with check status = cancelled) and the trigger (a buyer cannot write the reply).
+      const own = mine(who).find(
+        (o) => o.id === eq('id') && (!eq('status') || o.status === eq('status')),
+      );
+      if (!own || own.status !== 'pending') return send(200, []);
+      if (patch.status !== 'cancelled') {
+        return send(403, { code: '42501', message: 'new row violates row-level security policy' });
+      }
+      if ((patch.seller_note ?? null) !== (own.seller_note ?? null)) {
+        return send(403, { code: '42501', message: 'only the farm can write the reply' });
+      }
+      own.status = 'cancelled';
+      return send(200, [shape(own, url.searchParams.get('select') || '')]);
+    }
+    // "update ... where id = X and status = <shown>": no row matches when the status moved on
+    const row = mine(who).find(
+      (o) => o.id === eq('id') && (!eq('status') || o.status === eq('status')),
+    );
+    if (!row) return send(200, []);
+    const finished = row.status === 'picked_up' || row.status === 'cancelled';
+    const note = (patch.seller_note ?? '').trim() || null;
+    if (note !== row.seller_note && finished) {
+      return send(400, { code: 'P0001', message: 'the reply can no longer be changed' });
+    }
+    if (patch.status !== row.status && !(PATH[row.status] || []).includes(patch.status)) {
+      return send(400, { code: 'P0001', message: 'invalid order status change' });
+    }
+    row.status = patch.status;
+    row.seller_note = note;
+    return send(200, [shape(row, url.searchParams.get('select') || '')]);
+  }
+  function placeOrders(who, b, send) {
+    s.rpc.push(b);
+    const prices = new Map([[demoProduct.id, demoProduct], ...s.products.map((x) => [x.id, x])]);
+    const byFarm = new Map();
+    for (const l of b.p_lines) {
+      const prod = prices.get(l.product_id);
+      byFarm.set(prod.farm_id, [...(byFarm.get(prod.farm_id) || []), { prod, qty: l.qty }]);
+    }
+    const created = [];
+    for (const [farmId, lines] of byFarm) {
+      const o = {
+        id: crypto.randomUUID(),
+        farm_id: farmId,
+        buyer_id: who.id,
+        buyer_name: who.name,
+        buyer_email: `${who.role}@primjer.me`, // the server takes it from auth.users
+        pickup_date: b.p_pickup_dates[farmId],
+        status: 'pending',
+        total_cents: lines.reduce((n, x) => n + x.qty * x.prod.price_cents, 0),
+        created_at: new Date().toISOString(),
+        request_id: b.p_request_id ?? null,
+        buyer_note: ((b.p_notes || {})[farmId] || '').trim() || null,
+        seller_note: null,
+        order_items: lines.map((x, i) => ({
+          id: crypto.randomUUID(),
+          product_id: x.prod.id,
+          name: x.prod.name,
+          unit: x.prod.unit,
+          price_cents: x.prod.price_cents,
+          qty: x.qty,
+        })),
+      };
+      s.orders.push(o);
+      created.push(o);
+    }
+    return send(200, created);
+  }
+  /** The same database seen by another signed-in person (a buyer and a seller share `orders`). */
+  const as = (user) => ({ handle: (route) => handle(route, user) });
+  return { state: s, handle, as, demoFarm, demoProduct };
 }
 
 /** A real JPEG with a fake GPS EXIF block in front, as a phone writes it. Made in the browser. */
@@ -233,6 +349,16 @@ async function makeDirtyJpeg(page, w = 1800, h = 1200) {
     payload,
   ]);
   return Buffer.concat([jpeg.subarray(0, 2), seg, jpeg.subarray(2)]);
+}
+
+/** Waits (in node) until something in the fake backend is true. */
+async function page2wait(page, cond, ms = 10000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (cond()) return;
+    await page.waitForTimeout(100);
+  }
+  throw new Error('FAIL: timed out waiting for the backend state');
 }
 
 async function newSession(browser, user, be) {
@@ -545,6 +671,7 @@ async function main() {
     be2.state.orders = [
       {
         id: 'o-hidden',
+        buyer_id: BUYER.id,
         farm_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', // a farm buyers cannot see
         pickup_date: '2026-12-31',
         status: 'pending',
@@ -591,6 +718,253 @@ async function main() {
     await b.page.waitForTimeout(300);
     await shot(b.page, 'step7-orders-unavailable-390.png');
     check(b.errors.length === 0, 'no console errors (buyer): ' + JSON.stringify(b.errors));
+
+    // ================= step 9: message, confirm with a reply, quiet refresh =================
+    // One shared database, two signed-in people (each in its own browser context).
+    const ob = makeBackend(SELLER);
+    ob.state.farms = [{ ...ob.demoFarm }]; // the seller owns the demo farm the buyer orders from
+    const bs = await newSession(browser, BUYER, ob.as(BUYER));
+    const ss = await newSession(browser, SELLER, ob.as(SELLER));
+    const bp = bs.page;
+    const sp = ss.page;
+
+    // --- the seller's account tab: one button, the old text is gone
+    await sp.goto(`http://localhost:${PORT}/account`, { waitUntil: 'networkidle' });
+    await visible(sp, 'Marko Farmer').first().waitFor({ timeout: 20000 });
+    check(await btn(sp, 'Narudžbe farme').isVisible(), 'seller account has "Narudžbe farme"');
+    check(
+      (await visible(sp, 'Moje narudžbe').count()) === 0 &&
+        (await visible(sp, /narednim koracima/).count()) === 0,
+      'and no "Moje narudžbe" / "dolaze u narednim koracima" any more',
+    );
+
+    // --- the buyer: "+" on a card, a message to the farm, order
+    await bp.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await visible(bp, 'Livadski med').first().waitFor({ timeout: 20000 });
+    const nested = await bp.evaluate(() =>
+      [...document.querySelectorAll('button, [role="button"]')].some((el) =>
+        el.querySelector('button, [role="button"]'),
+      ),
+    );
+    check(!nested, 'no button sits inside another button on the home screen (the "+" fix)');
+    await lab(bp, 'Dodaj u korpu: Livadski med').click();
+    await lab(bp, 'Dodaj u korpu: Livadski med').click();
+    await visible(bp, 'Korpa').last().click();
+    await field(bp, 'Poruka farmi: Pčelinjak Brdo').waitFor({ timeout: 10000 });
+    check(
+      (await visible(bp, 'Farma vidi tvoje ime, email i poruku.').count()) === 1,
+      'the cart says what the farm sees, above the order button',
+    );
+    await field(bp, 'Poruka farmi: Pčelinjak Brdo').fill('Dolazimo između 10 i 13');
+    await btn(bp, /^Pčelinjak Brdo: /).click();
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9-cart-note-390.png');
+    await btn(bp, 'Naruči').click();
+    await visible(bp, 'Moje narudžbe').first().waitFor({ timeout: 15000 });
+    check(ob.state.rpc.length === 1, 'one place_orders call');
+    const call = ob.state.rpc[0];
+    check(
+      Object.values(call.p_notes || {}).join('|') === 'Dolazimo između 10 i 13',
+      'the message went along as p_notes, one per farm',
+    );
+    check(
+      !JSON.stringify(call).includes('mila') && !('p_email' in call) && !('p_buyer_email' in call),
+      'the app sends no name or email: the server takes them itself',
+    );
+    check(
+      (await lab(bp, 'Tvoja poruka: Dolazimo između 10 i 13').count()) === 1 &&
+        (await visible(bp, 'Čeka potvrdu farme').count()) === 1,
+      'the buyer sees the own message and "Čeka potvrdu farme"',
+    );
+
+    // --- the seller: sees name, email, items, pickup day, message; a /orders visit is redirected
+    await sp.goto(`http://localhost:${PORT}/orders`, { waitUntil: 'networkidle' });
+    await sp.waitForURL(/\/seller\/orders$/, { timeout: 15000 });
+    check(true, 'a seller who opens /orders ends up on /seller/orders');
+    await lab(sp, 'Narudžba Mila Kupac').waitFor({ timeout: 15000 });
+    check((await visible(sp, 'buyer@primjer.me').count()) === 1, 'the seller sees the buyer email');
+    check(
+      (await visible(sp, /2 × Livadski med/).count()) === 1 &&
+        (await visible(sp, 'Dolazimo između 10 i 13').count()) === 1 &&
+        (await visible(sp, 'Nova narudžba').count()) === 1,
+      'name, items, the buyer message and "Nova narudžba" are shown',
+    );
+    check(
+      (await sp.getByRole('link', { name: 'Email kupca: buyer@primjer.me' }).count()) === 1,
+      'the email is a link (opens the mail app)',
+    );
+    await sp.waitForTimeout(300);
+    await shot(sp, 'step9-seller-orders-390.png');
+
+    // refusing asks first
+    await btn(sp, 'Odbij').click();
+    await visible(sp, 'Da, odbij').first().waitFor();
+    check(ob.state.patched.orders.length === 0, '"Odbij" alone sends nothing');
+    await btn(sp, 'Odustani').click();
+
+    // confirm with a reply; a second order arrives meanwhile (for the refresh checks below)
+    await field(sp, 'Poruka kupcu: Mila Kupac').fill('Čekamo vas u petak');
+    await btn(sp, 'Potvrdi').click();
+    await visible(sp, 'Potvrđeno').first().waitFor({ timeout: 10000 });
+    const firstId = ob.state.orders[0].id;
+    check(
+      ob.state.patched.orders.length === 1 &&
+        ob.state.patched.orders[0].patch.status === 'confirmed' &&
+        ob.state.patched.orders[0].patch.seller_note === 'Čekamo vas u petak' &&
+        decodeURIComponent(ob.state.patched.orders[0].query).includes('status=eq.pending') &&
+        decodeURIComponent(ob.state.patched.orders[0].query).includes(`id=eq.${firstId}`),
+      'one update: status + reply, only "where the status is still pending"',
+    );
+    ob.state.orders.push({
+      id: crypto.randomUUID(),
+      farm_id: ob.demoFarm.id,
+      buyer_id: '00000000-0000-4000-8000-0000000000c3', // another buyer
+      buyer_name: 'Nikola Novi',
+      buyer_email: 'nikola@primjer.me',
+      pickup_date: ob.state.orders[0].pickup_date,
+      status: 'pending',
+      total_cents: 950,
+      created_at: new Date(Date.now() + 1000).toISOString(),
+      request_id: null,
+      buyer_note: null,
+      seller_note: null,
+      order_items: [
+        {
+          id: 'x1',
+          product_id: ob.demoProduct.id,
+          name: 'Livadski med',
+          unit: 'tegla 450 g',
+          price_cents: 950,
+          qty: 1,
+        },
+      ],
+    });
+
+    // --- the buyer's screen was open the whole time: the new status and the reply arrive by themselves
+    await visible(bp, 'Potvrđeno').first().waitFor({ timeout: 45000 });
+    check(true, 'the buyer sees "Potvrđeno" without touching the screen (30 s refresh)');
+    check(
+      (await lab(bp, 'Odgovor farme: Čekamo vas u petak').count()) === 1,
+      'and "Odgovor farme: Čekamo vas u petak"',
+    );
+    check(
+      (await visible(bp, 'Učitavam narudžbe…').count()) === 0,
+      'no loading text appeared on the buyer screen',
+    );
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9-buyer-orders-reply-390.png');
+
+    // --- the seller's screen finds the new order by itself too
+    await lab(sp, 'Narudžba Nikola Novi').waitFor({ timeout: 45000 });
+    check(true, 'a new order appeared on the seller screen without a reload (30 s refresh)');
+    check(
+      (await lab(sp, 'Narudžba Mila Kupac').count()) === 1,
+      'and the old order never left the screen',
+    );
+
+    // --- ready, picked up: the buyer follows
+    await btn(sp, 'Spremno').click();
+    await page2wait(sp, () => ob.state.orders[0].status === 'ready');
+    await btn(sp, 'Preuzeto').click();
+    await page2wait(sp, () => ob.state.orders[0].status === 'picked_up');
+    check(ob.state.orders[0].status === 'picked_up', 'ready, then picked up (two updates)');
+    check(
+      (await sp.getByRole('button', { name: 'Preuzeto' }).filter({ visible: true }).count()) === 0,
+      'a finished order has no buttons left',
+    );
+
+    // --- the buyer cancelled while the seller still looks at "Nova narudžba"
+    ob.state.orders[1].status = 'cancelled';
+    const updatesBefore = ob.state.patched.orders.length;
+    const secondCard = sp.getByLabel('Narudžba Nikola Novi').filter({ visible: true }).first();
+    await secondCard.getByRole('button', { name: 'Potvrdi' }).click();
+    await visible(sp, /Narudžba se u međuvremenu promijenila/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(
+      ob.state.patched.orders.length === updatesBefore + 1 &&
+        ob.state.orders[1].status === 'cancelled',
+      'a change on a cancelled order writes nothing: the seller is told and the list is reloaded',
+    );
+    check(
+      (await visible(sp, 'Otkazano').count()) >= 1,
+      'the card shows "Otkazano" after the reload',
+    );
+    await sp.waitForTimeout(300);
+    await shot(sp, 'step9-seller-stale-390.png');
+
+    // ================= step 9: the buyer cancels (Moje narudžbe), the seller sees "Otkazano" =================
+    await bp.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await visible(bp, 'Livadski med').first().waitFor({ timeout: 20000 });
+    await lab(bp, 'Dodaj u korpu: Livadski med').click(); // one jar: "1 × Livadski med"
+    await visible(bp, 'Korpa').last().click();
+    await btn(bp, /^Pčelinjak Brdo: /).click();
+    await btn(bp, 'Naruči').click();
+    await visible(bp, 'Moje narudžbe').first().waitFor({ timeout: 15000 });
+    await visible(bp, 'Otkaži narudžbu').first().waitFor({ timeout: 15000 });
+    const mineId = ob.state.orders[ob.state.orders.length - 1].id;
+    check(
+      ob.state.rpc.length === 2 && ob.state.orders[ob.state.orders.length - 1].status === 'pending',
+      'the buyer made a second order (pending)',
+    );
+    check(
+      (await visible(bp, 'Otkaži narudžbu').count()) === 1,
+      'only the pending order has "Otkaži narudžbu" (the picked-up one has none)',
+    );
+    const writes = ob.state.patched.orders.length;
+    await btn(bp, 'Otkaži narudžbu').click();
+    await visible(bp, 'Da, otkaži').first().waitFor();
+    await btn(bp, 'Odustani').click();
+    check(
+      ob.state.patched.orders.length === writes &&
+        (await visible(bp, 'Otkaži narudžbu').count()) === 1,
+      '"Odustani" sends nothing and brings the button back',
+    );
+    await btn(bp, 'Otkaži narudžbu').click();
+    await visible(bp, 'Da, otkaži').first().waitFor();
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9c-buyer-cancel-confirm-390.png');
+    await btn(bp, 'Da, otkaži').click();
+    await visible(bp, 'Otkazano').first().waitFor({ timeout: 10000 });
+    const cancelWrites = ob.state.patched.orders.slice(writes);
+    check(
+      cancelWrites.length === 1 &&
+        JSON.stringify(cancelWrites[0].patch) === JSON.stringify({ status: 'cancelled' }) &&
+        decodeURIComponent(cancelWrites[0].query).includes('status=eq.pending') &&
+        decodeURIComponent(cancelWrites[0].query).includes(`id=eq.${mineId}`),
+      'one update: only status = cancelled, only "where the status is still pending", no seller_note',
+    );
+    check(
+      ob.state.orders.find((o) => o.id === mineId).status === 'cancelled' &&
+        (await visible(bp, 'Otkaži narudžbu').count()) === 0 &&
+        (await visible(bp, 'Čeka potvrdu farme').count()) === 0,
+      'the buyer sees "Otkazano" and no button any more',
+    );
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9c-buyer-cancelled-390.png');
+
+    // the seller's screen was open: the cancelled order shows "Otkazano" by itself (30 s refresh)
+    const card = sp
+      .getByLabel('Narudžba Mila Kupac')
+      .filter({ visible: true })
+      .filter({ hasText: '1 × Livadski med' });
+    await card.first().waitFor({ timeout: 45000 });
+    check(
+      (await card.getByText('Otkazano').filter({ visible: true }).count()) === 1 &&
+        (await card.getByRole('button').filter({ visible: true }).count()) === 0,
+      'the seller sees that order as "Otkazano", with no buttons',
+    );
+    await sp.waitForTimeout(300);
+    await shot(sp, 'step9c-seller-sees-cancelled-390.png');
+
+    check(
+      bs.errors.length === 0,
+      'no console errors (buyer, step 9): ' + JSON.stringify(bs.errors),
+    );
+    check(
+      ss.errors.length === 0,
+      'no console errors (seller, step 9): ' + JSON.stringify(ss.errors),
+    );
   } finally {
     await browser.close();
     server.close();

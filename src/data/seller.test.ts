@@ -748,3 +748,110 @@ describe('saveProduct: a second failure after a lost first answer', () => {
     },
   );
 });
+
+// --- Unique index on (farm_id, photo_url): error 23505 ---------------------------------------------
+// A product with this very picture is already in the farm. For an insert that means "this product
+// exists": read that row and edit it. Its picture is in use, so it is never deleted.
+
+const duplicate = { error: { message: 'duplicate key', code: '23505' }, status: 409 };
+
+describe('saveProduct: 23505 (a product with this picture already exists)', () => {
+  /** An insert that meets a row written earlier with the same picture (a send that was still in flight). */
+  const meetsEarlierRow = (over: { reads?: () => unknown } = {}) => {
+    let stored: ProductRow | null = null;
+    const h = sellerClient({
+      'products.insert': (c) => {
+        stored = rowWith(payloadPhoto(c), { id: 'p7', name: 'Stari naziv', price_cents: 100 });
+        return duplicate;
+      },
+      'products.update': (c) => ({ data: Object.assign(stored!, c.payload) }),
+      'products.select': (c) =>
+        (over.reads?.() as never) ?? {
+          data: stored && stored.photo_url === photoOf(c) ? stored : null,
+        },
+    });
+    return h;
+  };
+
+  it('reads that row, edits it with the current form, and keeps the picture', async () => {
+    const { client, calls, uploads, removed } = meetsEarlierRow();
+    const saved = await saveProduct(client, FARM, null, savedInput, { bytes: makeJpeg() });
+
+    expect(saved).toMatchObject({ id: 'p7', name: 'Med', priceCents: 950 }); // the form's values won
+    expect(saved.photoUrl).toBe(publicUrl(uploads[0].path));
+    expect(calls.filter((c) => c.op === 'insert')).toHaveLength(1); // one insert, no second try
+    const update = calls.filter((c) => c.op === 'update');
+    expect(update).toHaveLength(1);
+    expect(update[0].filters).toEqual([['id', 'p7']]);
+    expect(update[0].payload).toMatchObject({ name: 'Med', price_cents: 950, unit: 'tegla' });
+    expect(removed).toEqual([]); // the picture belongs to that product
+    expect(uploads).toHaveLength(1);
+  });
+
+  it('when that row cannot be read, the picture and the attempt stay; the next press edits the row', async () => {
+    let down = true;
+    const { client, calls, uploads, removed } = meetsEarlierRow({
+      reads: () => (down ? lost : undefined),
+    });
+    const attempt: SaveAttempt = {};
+    const image = { bytes: makeJpeg() };
+
+    await expect(saveProduct(client, FARM, null, savedInput, image, attempt)).rejects.toThrow(
+      'Ne znamo da li je proizvod sačuvan',
+    );
+    expect(removed).toEqual([]);
+    expect(attempt.url).toBeDefined(); // the next press reuses the picture
+
+    down = false;
+    const saved = await saveProduct(client, FARM, null, savedInput, image, attempt);
+    expect(saved.id).toBe('p7');
+    expect(uploads).toHaveLength(1); // not uploaded again
+    expect(calls.filter((c) => c.op === 'insert')).toHaveLength(1); // not inserted again
+    expect(removed).toEqual([]);
+  });
+
+  it('when no row is found, the picture and the attempt stay and nothing is claimed', async () => {
+    const { client, uploads, removed } = sellerClient({
+      'products.insert': duplicate,
+      'products.select': { data: null },
+    });
+    const attempt: SaveAttempt = {};
+    await expect(
+      saveProduct(client, FARM, null, savedInput, { bytes: makeJpeg() }, attempt),
+    ).rejects.toThrow('Proizvod nije sačuvan');
+    expect(removed).toEqual([]);
+    expect(uploads).toHaveLength(1);
+    expect(attempt.url).toBe(publicUrl(uploads[0].path));
+  });
+
+  it('if editing that row is refused, its picture still is not deleted', async () => {
+    let stored: ProductRow | null = null;
+    const { client, removed } = sellerClient({
+      'products.insert': (c) => ((stored = rowWith(payloadPhoto(c), { id: 'p7' })), duplicate),
+      'products.update': refused('42501', 403),
+      'products.select': () => ({ data: stored }),
+    });
+    await expect(
+      saveProduct(client, FARM, null, savedInput, { bytes: makeJpeg() }),
+    ).rejects.toThrow('Nemaš pravo');
+    expect(removed).toEqual([]);
+  });
+
+  it('an edit that meets 23505 (another product holds the picture) keeps that picture too', async () => {
+    const { client, removed } = sellerClient({ 'products.update': duplicate });
+    await expect(
+      saveProduct(client, FARM, product(), savedInput, { bytes: makeJpeg() }),
+    ).rejects.toThrow('Proizvod nije sačuvan');
+    expect(removed).toEqual([]); // not the new file (in use elsewhere), not the old one (the edit failed)
+  });
+
+  it('any other refusal still deletes the new file, as before', async () => {
+    const { client, removed, uploads } = sellerClient({
+      'products.insert': refused('23514', 400),
+    });
+    await expect(
+      saveProduct(client, FARM, null, savedInput, { bytes: makeJpeg() }),
+    ).rejects.toThrow();
+    expect(removed).toEqual([[uploads[0].path]]);
+  });
+});

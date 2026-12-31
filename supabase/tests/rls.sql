@@ -401,6 +401,207 @@ begin
     json_build_array(json_build_object('product_id', v_pw, 'qty', 1))::jsonb, json_build_object(v_fw, v_d)::jsonb, gen_random_uuid());
   if n <> 1 then raise exception 'TEST FAILED: ordering from an approved farm'; end if; t := t + 1;
 
+  ---------------------------------------------------------------- step 9: messages and the farm's reply
+  reset role;
+  declare
+    v_e uuid := gen_random_uuid();         -- buyer E
+    v_oe uuid;                              -- E's order at farm X (with a message)
+    v_oy2 uuid;                             -- E's order at farm Y (message of 300 characters)
+    v_oc uuid;                              -- E's second order at farm X (no message)
+    v_r1 uuid := gen_random_uuid();         -- request id of E's first order
+    v_long text := repeat('x', 301);
+    v_mail text;
+    k int;
+    v_cart_x jsonb := json_build_array(json_build_object('product_id', v_px, 'qty', 1))::jsonb;
+    v_cart_y jsonb := json_build_array(json_build_object('product_id', v_py, 'qty', 1))::jsonb;
+  begin
+    insert into auth.users (id, email, raw_user_meta_data)
+      values (v_e, 'e-' || v_e || '@test.invalid', '{"display_name":"Buyer E"}');
+    v_mail := 'e-' || v_e || '@test.invalid';
+
+    -- buyer E orders with a message; the email comes from the account
+    perform set_config('request.jwt.claims', json_build_object('sub', v_e, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_e::text, true);
+    set local role authenticated;
+    select id into v_oe from public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, v_r1,
+      json_build_object(v_fx, '  Dolazimo između 10 i 13  ')::jsonb);
+    if (select buyer_note from public.orders where id = v_oe) is distinct from 'Dolazimo između 10 i 13' then
+      raise exception 'TEST FAILED: buyer message is saved (trimmed)'; end if; t := t + 1;
+    if (select buyer_email from public.orders where id = v_oe) is distinct from v_mail then
+      raise exception 'TEST FAILED: buyer email must come from auth.users'; end if; t := t + 1;
+
+    -- a repeated call (same request id) with another message, or none, makes no second order and keeps the first message
+    select count(*) into k from public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, v_r1,
+      json_build_object(v_fx, 'Druga poruka')::jsonb);
+    if k <> 1 or (select count(*) from public.orders where buyer_id = v_e) <> 1
+       or (select buyer_note from public.orders where id = v_oe) is distinct from 'Dolazimo između 10 i 13' then
+      raise exception 'TEST FAILED: repeated request id with another message made a second order or changed the message'; end if; t := t + 1;
+    select count(*) into k from public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, v_r1);
+    if k <> 1 or (select count(*) from public.orders where buyer_id = v_e) <> 1 then
+      raise exception 'TEST FAILED: repeated request id without p_notes made a second order'; end if; t := t + 1;
+
+    -- wrong notes are refused (and leave nothing behind)
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), '[]'::jsonb);
+      raise exception 'TEST FAILED: p_notes as an array was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), '"text"'::jsonb);
+      raise exception 'TEST FAILED: p_notes as a string was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), 'null'::jsonb);
+      raise exception 'TEST FAILED: p_notes as JSON null was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), json_build_object(v_fx, 5)::jsonb);
+      raise exception 'TEST FAILED: a note that is not text was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), json_build_object(v_fx, v_long)::jsonb);
+      raise exception 'TEST FAILED: a note of 301 characters was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, gen_random_uuid(), json_build_object(v_fy, 'x')::jsonb);
+      raise exception 'TEST FAILED: a note for a farm that is not in the cart was accepted';
+    exception when invalid_parameter_value then t := t + 1; end;
+    if (select count(*) from public.orders where buyer_id = v_e) <> 1 then
+      raise exception 'TEST FAILED: refused notes left orders behind'; end if; t := t + 1;
+
+    -- a note of exactly 300 characters, an empty and a null note, and SQL NULL as p_notes are fine
+    select id into v_oy2 from public.place_orders(v_cart_y, json_build_object(v_fy, v_d)::jsonb, gen_random_uuid(),
+      json_build_object(v_fy, repeat('y', 300))::jsonb);
+    select id into v_oc from public.place_orders(v_cart_x, json_build_object(v_fx, v_d + 1)::jsonb, gen_random_uuid(), null::jsonb);
+    if (select char_length(buyer_note) from public.orders where id = v_oy2) <> 300
+       or (select buyer_note from public.orders where id = v_oc) is not null
+       or (select buyer_email from public.orders where id = v_oc) is distinct from v_mail then
+      raise exception 'TEST FAILED: 300-character note, or no note with SQL NULL'; end if; t := t + 1;
+    select count(*) into k from public.place_orders(v_cart_x, json_build_object(v_fx, v_d + 2)::jsonb, gen_random_uuid(),
+      json_build_object(v_fx, '   ')::jsonb);
+    if (select count(*) from public.orders where buyer_id = v_e and buyer_note is not null and farm_id = v_fx) <> 1 then
+      raise exception 'TEST FAILED: an empty note must count as no note'; end if; t := t + 1;
+
+    -- the buyer cannot write the farm's reply or edit his own message or email afterwards
+    begin update public.orders set buyer_note = 'izmijenjeno' where id = v_oe;
+      raise exception 'TEST FAILED: buyer changed his message after ordering';
+    exception when insufficient_privilege then t := t + 1; end;
+    begin update public.orders set buyer_email = 'x@y.z' where id = v_oe;
+      raise exception 'TEST FAILED: buyer changed the stored email';
+    exception when insufficient_privilege then t := t + 1; end;
+    begin update public.orders set seller_note = 'Hvala' where id = v_oe;
+      raise exception 'TEST FAILED: buyer wrote the farm''s reply';
+    exception when insufficient_privilege then t := t + 1; end;
+    -- cancelling AND writing the reply in one update: only the trigger can stop this (the cancel itself is allowed)
+    begin update public.orders set status = 'cancelled', seller_note = 'Hvala' where id = v_oe;
+      raise exception 'TEST FAILED: buyer wrote the farm''s reply while cancelling';
+    exception when insufficient_privilege then t := t + 1; end;
+    if (select status from public.orders where id = v_oe) <> 'pending' or (select seller_note from public.orders where id = v_oe) is not null then
+      raise exception 'TEST FAILED: the refused update changed the order'; end if; t := t + 1;
+    update public.orders set status = 'cancelled' where id = v_oy2; get diagnostics k = row_count;
+    if k <> 1 or (select seller_note from public.orders where id = v_oy2) is not null then
+      raise exception 'TEST FAILED: buyer cancels own pending order (without a reply)'; end if; t := t + 1;
+
+    -- seller Y: sees nothing of X's orders (no email, no message), but everything of own order
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_sy, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_sy::text, true);
+    set local role authenticated;
+    select count(*) into k from public.orders where farm_id = v_fx and (buyer_email is not null or buyer_note is not null);
+    if k <> 0 then raise exception 'TEST FAILED: another seller sees emails or messages of farm X'; end if; t := t + 1;
+    update public.orders set seller_note = 'x' where id = v_oe; get diagnostics k = row_count;
+    if k <> 0 then raise exception 'TEST FAILED: another seller wrote a reply on farm X''s order'; end if; t := t + 1;
+    update public.orders set status = 'confirmed' where id = v_oe; get diagnostics k = row_count;
+    if k <> 0 then raise exception 'TEST FAILED: another seller changed the status of farm X''s order'; end if; t := t + 1;
+    if (select buyer_email from public.orders where id = v_oy2) is distinct from v_mail
+       or (select char_length(buyer_note) from public.orders where id = v_oy2) <> 300 then
+      raise exception 'TEST FAILED: seller Y sees email and message of own order'; end if; t := t + 1;
+    -- the order was cancelled by the buyer: the reply cannot be written any more (status does not change here)
+    begin update public.orders set seller_note = 'Prekasno' where id = v_oy2;
+      raise exception 'TEST FAILED: reply written on a cancelled order';
+    exception when check_violation then t := t + 1; end;
+
+    -- seller X: sees email and message, confirms with a reply, edits the reply, finishes
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_sx, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_sx::text, true);
+    set local role authenticated;
+    if (select buyer_email from public.orders where id = v_oe) is distinct from v_mail
+       or (select buyer_note from public.orders where id = v_oe) is distinct from 'Dolazimo između 10 i 13' then
+      raise exception 'TEST FAILED: farm owner sees buyer email and message'; end if; t := t + 1;
+    begin perform public.place_orders(v_cart_x, json_build_object(v_fx, v_d)::jsonb, null, json_build_object(v_fx, 'x')::jsonb);
+      raise exception 'TEST FAILED: seller placed an order with a message';
+    exception when insufficient_privilege then t := t + 1; end;
+    update public.orders set status = 'confirmed', seller_note = '  Čekamo vas  ' where id = v_oe; get diagnostics k = row_count;
+    if k <> 1 or (select seller_note from public.orders where id = v_oe) is distinct from 'Čekamo vas' then
+      raise exception 'TEST FAILED: seller confirms and writes a reply (trimmed)'; end if; t := t + 1;
+    update public.orders set seller_note = 'Čekamo vas do 13h' where id = v_oe; get diagnostics k = row_count;
+    if k <> 1 then raise exception 'TEST FAILED: seller edits the reply while the status stays'; end if; t := t + 1;
+    begin update public.orders set seller_note = v_long where id = v_oe;
+      raise exception 'TEST FAILED: a reply of 301 characters was accepted';
+    exception when check_violation then t := t + 1; end;
+    begin update public.orders set buyer_note = 'x' where id = v_oe;
+      raise exception 'TEST FAILED: seller changed the buyer''s message';
+    exception when insufficient_privilege then t := t + 1; end;
+    begin update public.orders set buyer_email = 'x@y.z' where id = v_oe;
+      raise exception 'TEST FAILED: seller changed the buyer''s email';
+    exception when insufficient_privilege then t := t + 1; end;
+    update public.orders set seller_note = '   ' where id = v_oe; get diagnostics k = row_count;
+    if k <> 1 or (select seller_note from public.orders where id = v_oe) is not null then
+      raise exception 'TEST FAILED: an empty reply must clear the reply'; end if; t := t + 1;
+    update public.orders set status = 'ready', seller_note = 'Spremno u 10h' where id = v_oe; get diagnostics k = row_count;
+    if k <> 1 then raise exception 'TEST FAILED: seller marks ready with a reply'; end if; t := t + 1;
+    update public.orders set status = 'picked_up', seller_note = 'Hvala!' where id = v_oe; get diagnostics k = row_count;
+    if k <> 1 then raise exception 'TEST FAILED: seller marks picked up with the last reply'; end if; t := t + 1;
+    -- finished: the reply is frozen even though the status does not change (reply check must come before the early exit)
+    begin update public.orders set seller_note = 'Promjena' where id = v_oe;
+      raise exception 'TEST FAILED: reply changed after the order was picked up';
+    exception when check_violation then t := t + 1; end;
+    begin update public.orders set status = 'ready' where id = v_oe;
+      raise exception 'TEST FAILED: finished order reopened';
+    exception when check_violation then t := t + 1; end;
+    -- refusing with a reply works; afterwards the reply is frozen too
+    update public.orders set status = 'cancelled', seller_note = 'Nemamo više' where id = v_oc; get diagnostics k = row_count;
+    if k <> 1 then raise exception 'TEST FAILED: seller refuses with a reply'; end if; t := t + 1;
+    begin update public.orders set seller_note = 'Ipak ima' where id = v_oc;
+      raise exception 'TEST FAILED: reply changed after the farm refused';
+    exception when check_violation then t := t + 1; end;
+
+    -- the buyer sees the status and the reply
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_e, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_e::text, true);
+    set local role authenticated;
+    if (select status::text || '/' || seller_note from public.orders where id = v_oe) is distinct from 'picked_up/Hvala!'
+       or (select seller_note from public.orders where id = v_oc) is distinct from 'Nemamo više' then
+      raise exception 'TEST FAILED: buyer sees the status and the reply'; end if; t := t + 1;
+
+    -- one product per picture (a repeated save cannot add a second row); another farm may use the same link
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_sx, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_sx::text, true);
+    set local role authenticated;
+    insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fx, 'Slika 1', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
+    begin insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fx, 'Slika 1 opet', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
+      raise exception 'TEST FAILED: two products with the same picture on one farm';
+    exception when unique_violation then t := t + 1; end;
+    insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Bez slike 1', 'honey', 100, 'kg');
+    insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Bez slike 2', 'honey', 100, 'kg');
+    t := t + 1; -- products without a picture are not limited
+    reset role;
+    insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fy, 'Ista adresa, druga farma', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
+    t := t + 1; -- the rule is per farm
+
+    -- the catalog: one place_orders with four arguments, a trigger that is not security definer, column grants
+    if (select count(*) from pg_proc where proname = 'place_orders' and pronamespace = 'public'::regnamespace) <> 1
+       or (select pronargs from pg_proc where proname = 'place_orders' and pronamespace = 'public'::regnamespace) <> 4 then
+      raise exception 'TEST FAILED: exactly one place_orders, with four arguments'; end if; t := t + 1;
+    if (select prosecdef from pg_proc where proname = 'orders_enforce_status_path' and pronamespace = 'public'::regnamespace) then
+      raise exception 'TEST FAILED: the status trigger must not be security definer'; end if; t := t + 1;
+    if not has_column_privilege('authenticated', 'public.orders', 'seller_note', 'UPDATE')
+       or has_column_privilege('authenticated', 'public.orders', 'buyer_note', 'UPDATE')
+       or has_column_privilege('authenticated', 'public.orders', 'buyer_email', 'UPDATE')
+       or has_column_privilege('anon', 'public.orders', 'seller_note', 'UPDATE')
+       or has_function_privilege('anon', 'public.place_orders(jsonb, jsonb, uuid, jsonb)', 'EXECUTE') then
+      raise exception 'TEST FAILED: column and function grants of step 9'; end if; t := t + 1;
+  end;
+
   reset role;
   raise exception 'RLS_TESTS_PASSED: % checks (all fixtures rolled back)', t;
 end

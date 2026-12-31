@@ -22,52 +22,59 @@ export type ProductCardProps = {
   onAdd?: () => void;
 };
 
+/**
+ * The card is a plain View with two buttons that are SIDE BY SIDE (a button inside a button is invalid
+ * HTML on web and confuses screen readers): the card button (photo + text) and the "+" button, which
+ * is placed over the top-right corner of the photo.
+ */
 export function ProductCard(p: ProductCardProps) {
   return (
-    <Squish
-      accessibilityRole="button"
-      accessibilityLabel={`${p.name}, ${p.farmName}`}
-      onPress={p.onPress}
-      style={[styles.card, p.soldOut && styles.soldOut]}
-    >
-      <View style={styles.photoWrap}>
-        {p.photoUrl ? (
-          <Image source={{ uri: p.photoUrl }} style={styles.photo} contentFit="cover" />
-        ) : (
-          <View style={[styles.photo, styles.placeholder]}>
-            <Text style={styles.placeholderText}>Fotografija</Text>
+    <View style={[styles.card, p.soldOut && styles.soldOut]}>
+      <Squish
+        accessibilityRole="button"
+        accessibilityLabel={`${p.name}, ${p.farmName}`}
+        onPress={p.onPress}
+        style={styles.body}
+      >
+        <View style={styles.photoWrap}>
+          {p.photoUrl ? (
+            <Image source={{ uri: p.photoUrl }} style={styles.photo} contentFit="cover" />
+          ) : (
+            <View style={[styles.photo, styles.placeholder]}>
+              <Text style={styles.placeholderText}>Fotografija</Text>
+            </View>
+          )}
+          <View style={styles.sticker}>
+            <PriceSticker cents={p.priceCents} color={p.stickerColor} />
           </View>
-        )}
-        <View style={styles.sticker}>
-          <PriceSticker cents={p.priceCents} color={p.stickerColor} />
+          {p.soldOut && (
+            <View style={styles.soldOutTag}>
+              <Tag label="Rasprodato" color={colors.white} />
+            </View>
+          )}
         </View>
-        {p.onAdd && !p.soldOut && (
-          <View style={styles.add}>
-            <Squish
-              accessibilityRole="button"
-              accessibilityLabel={`Dodaj u korpu: ${p.name}`}
-              onPress={p.onAdd}
-              style={styles.addBtn}
-            >
-              <NavIcon name="plus" color={colors.ink} size={20} />
-            </Squish>
-          </View>
-        )}
-        {p.soldOut && (
-          <View style={styles.soldOutTag}>
-            <Tag label="Rasprodato" color={colors.white} />
-          </View>
-        )}
-      </View>
-      <View style={styles.meta}>
-        <Text style={styles.name} numberOfLines={1}>
-          {p.name}
-        </Text>
-        <Text style={styles.farm} numberOfLines={1}>
-          {p.farmName} · {formatKm(p.distanceKm)}
-        </Text>
-      </View>
-    </Squish>
+        <View style={styles.meta}>
+          <Text style={styles.name} numberOfLines={1}>
+            {p.name}
+          </Text>
+          <Text style={styles.farm} numberOfLines={1}>
+            {p.farmName} · {formatKm(p.distanceKm)}
+          </Text>
+        </View>
+      </Squish>
+      {p.onAdd && !p.soldOut && (
+        <View style={styles.add}>
+          <Squish
+            accessibilityRole="button"
+            accessibilityLabel={`Dodaj u korpu: ${p.name}`}
+            onPress={p.onAdd}
+            style={styles.addBtn}
+          >
+            <NavIcon name="plus" color={colors.ink} size={20} />
+          </Squish>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -76,11 +83,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: radii.card,
     padding: 8,
-    gap: 6,
     ...shadow.soft,
   },
+  body: { gap: 6 },
   soldOut: { opacity: 0.6 },
-  add: { position: 'absolute', top: 6, right: 6 },
+  add: { position: 'absolute', top: 14, right: 14 }, // card padding 8 + 6 inside the photo
   addBtn: {
     width: 36,
     height: 36,

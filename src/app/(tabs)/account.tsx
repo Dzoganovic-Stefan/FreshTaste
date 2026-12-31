@@ -73,12 +73,16 @@ export default function AccountScreen() {
                   variant="light"
                   onPress={() => router.push('/seller/products')}
                 />
-                <Body muted style={styles.center}>
-                  Narudžbe za tvoju farmu dolaze u narednim koracima.
-                </Body>
+                <Button
+                  label="Narudžbe farme"
+                  variant="light"
+                  onPress={() => router.push('/seller/orders')}
+                />
               </>
             )}
-            <Button label={ordersLabel} variant="light" onPress={() => router.push('/orders')} />
+            {profile?.role !== 'seller' && (
+              <Button label={ordersLabel} variant="light" onPress={() => router.push('/orders')} />
+            )}
             <Button label="Odjavi se" variant="dark" onPress={() => void signOut()} />
           </>
         )}

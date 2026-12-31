@@ -50,6 +50,14 @@ async function main() {
       'home shows both honeys with farm and km',
     );
     check((await page.getByText('Kajmak').count()) === 0, 'out-of-stock product hidden');
+    check(
+      !(await page.evaluate(() =>
+        [...document.querySelectorAll('button, [role="button"]')].some((el) =>
+          el.querySelector('button, [role="button"]'),
+        ),
+      )),
+      'no button sits inside another button on the home screen',
+    );
     await page.screenshot({ path: path.join(out, 'step5-home-390.png') });
 
     await page.getByLabel('Mliječni').click();
@@ -114,6 +122,17 @@ async function main() {
       .getByRole('button', { name: /^Zelena dolina: / })
       .first()
       .click();
+    check(
+      (await page
+        .getByText('Farma vidi tvoje ime, email i poruku.')
+        .filter({ visible: true })
+        .count()) === 1,
+      'the cart says what the farm sees',
+    );
+    await page
+      .getByLabel('Poruka farmi: Pčelinjak Brdo', { exact: true })
+      .filter({ visible: true })
+      .fill('Dolazimo između 10 i 13');
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-cart-390.png') });
     await page.getByRole('button', { name: 'Naruči' }).click();
@@ -125,8 +144,36 @@ async function main() {
     );
     check(await page.getByText(/Ukupno 19,00\s€/).isVisible(), 'honey order total 19,00 €');
     check(await page.getByText(/Ukupno 4,50\s€/).isVisible(), 'veg order total 4,50 €');
+    check(
+      (await page.getByLabel('Tvoja poruka: Dolazimo između 10 i 13').count()) === 1,
+      'the message to the farm is shown on that order only (sample mode)',
+    );
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
+
+    // Step 9c on sample data: the buyer cancels one of the two pending orders (in memory)
+    const vegCard = page.getByLabel('Narudžba Zelena dolina').filter({ visible: true });
+    check(
+      (await page
+        .getByRole('button', { name: 'Otkaži narudžbu' })
+        .filter({ visible: true })
+        .count()) === 2,
+      'both pending orders have "Otkaži narudžbu"',
+    );
+    await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
+    await vegCard.getByRole('button', { name: 'Odustani' }).click();
+    check(
+      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 2,
+      '"Odustani" cancels nothing',
+    );
+    await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
+    await vegCard.getByRole('button', { name: 'Da, otkaži' }).click();
+    await vegCard.getByText('Otkazano').waitFor({ timeout: 10000 });
+    check(
+      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 1 &&
+        (await vegCard.getByRole('button').count()) === 0,
+      'the cancelled order shows "Otkazano" without buttons; the other stays pending',
+    );
 
     await page.getByLabel('Nazad').filter({ visible: true }).click();
     await page.getByText('Nalog', { exact: true }).filter({ visible: true }).click();
