@@ -12,8 +12,8 @@ import {
 
 import type { Catalog } from '@/data/catalog';
 import { useCatalog } from '@/data/catalog-provider';
-import { fetchMyOrders, placeOrdersRemote } from '@/data/orders';
-import type { CartLine, Order } from '@/data/types';
+import { cancelOrder as cancelOrderRemote, fetchMyOrders, placeOrdersRemote } from '@/data/orders';
+import type { CartLine, Order, OrderStatus } from '@/data/types';
 import { newUuid } from '@/lib/ids';
 
 import { useAuth } from './auth';
@@ -21,6 +21,12 @@ import { buildOrders, type CartAction, cartReducer, groupCart } from './cart-log
 import { checkoutFingerprint, cleanNotes, parseAttempt, type CheckoutAttempt } from './checkout';
 
 export type OrdersStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/**
+ * What a cancel came to. `stale`: the order was no longer pending, nothing was written and the list was
+ * reloaded; `status` is the status the reload found (null when the list could not be reloaded).
+ */
+export type CancelResult = { kind: 'cancelled' } | { kind: 'stale'; status: OrderStatus | null };
 
 type Store = {
   cart: CartLine[];
@@ -44,6 +50,12 @@ type Store = {
     pickupDates: Record<string, string | undefined>,
     notes?: Record<string, string | undefined>,
   ) => Promise<void>;
+  /**
+   * The buyer cancels one of their orders while it is still pending. Two calls for the same order
+   * share one write. Rejects with a message meant for the screen when the cancel was refused or its
+   * outcome cannot be known.
+   */
+  cancelOrder: (orderId: string) => Promise<CancelResult>;
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -127,14 +139,22 @@ export function StoreProvider({
   const [localOrders, setLocalOrders] = useState<Order[]>([]);
   const [fetched, setFetched] = useState<Fetched | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  // Counts local changes (a placed order). A silent reload that STARTED before one is dropped.
+  // Counts local changes (a placed or cancelled order). A reload that STARTED before one is dropped.
   const changes = useRef(0);
+  const cancelling = useRef(new Map<string, Promise<CancelResult>>());
 
   useEffect(() => {
     if (!client || !userId) return;
     let cancelled = false;
+    const started = changes.current;
     fetchMyOrders(client).then(
-      (orders) => !cancelled && setFetched({ userId, status: 'ready', orders }),
+      (orders) => {
+        if (cancelled) return;
+        // A change was made while this was on its way: its answer may be older than the change.
+        // Read again (the screen keeps waiting), so it can neither show old data nor stay "loading".
+        if (started !== changes.current) setReloadTick((n) => n + 1);
+        else setFetched({ userId, status: 'ready', orders });
+      },
       () => !cancelled && setFetched({ userId, status: 'error', orders: [] }),
     );
     return () => {
@@ -217,9 +237,67 @@ export function StoreProvider({
     [cart, catalog, client, userId, persistCart],
   );
 
+  const cancelOrder = useCallback(
+    (orderId: string): Promise<CancelResult> => {
+      // A second tap while the first is on its way gets the first one's answer: one write.
+      const running = cancelling.current.get(orderId);
+      if (running) return running;
+      const run = async (): Promise<CancelResult> => {
+        if (!client) {
+          // Sample data: orders live in memory and only this device changes them.
+          setLocalOrders((list) =>
+            list.map((o) =>
+              o.id === orderId && o.status === 'pending' ? { ...o, status: 'cancelled' } : o,
+            ),
+          );
+          return { kind: 'cancelled' };
+        }
+        if (!userId) throw new Error('Prijavi se da otkažeš narudžbu.');
+        changes.current += 1; // reloads that are already running must not bring the old status back
+        let result: Order | 'stale';
+        try {
+          result = await cancelOrderRemote(client, orderId);
+        } finally {
+          changes.current += 1; // ...and neither may one that started while the write was on its way
+        }
+        if (result !== 'stale') {
+          const done: Order = result;
+          setFetched((f) =>
+            f && f.userId === userId
+              ? { ...f, orders: f.orders.map((o) => (o.id === done.id ? done : o)) }
+              : f,
+          );
+          return { kind: 'cancelled' };
+        }
+        // The order was no longer pending. Read the list here (not silently): the answer decides
+        // what the buyer is told.
+        try {
+          const fresh = await fetchMyOrders(client);
+          setFetched({ userId, status: 'ready', orders: fresh });
+          return { kind: 'stale', status: fresh.find((o) => o.id === orderId)?.status ?? null };
+        } catch {
+          return { kind: 'stale', status: null };
+        }
+      };
+      const p = run().finally(() => cancelling.current.delete(orderId));
+      cancelling.current.set(orderId, p);
+      return p;
+    },
+    [client, userId],
+  );
+
   const value = useMemo(
-    () => ({ cart, dispatch, orders, ordersStatus, refreshOrders, syncOrders, placeOrders }),
-    [cart, orders, ordersStatus, refreshOrders, syncOrders, placeOrders],
+    () => ({
+      cart,
+      dispatch,
+      orders,
+      ordersStatus,
+      refreshOrders,
+      syncOrders,
+      placeOrders,
+      cancelOrder,
+    }),
+    [cart, orders, ordersStatus, refreshOrders, syncOrders, placeOrders, cancelOrder],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

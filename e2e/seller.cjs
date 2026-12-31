@@ -247,7 +247,22 @@ function makeBackend(me) {
   };
   function ordersPatch(who, url, patch, send, eq) {
     s.patched.orders.push({ query: url.search, patch });
-    if (who.role !== 'seller') return send(403, { code: '42501', message: 'permission denied' });
+    if (who.role !== 'seller') {
+      // The buyer's rules in the database: policy `orders_update_buyer` (own order, using status =
+      // pending, with check status = cancelled) and the trigger (a buyer cannot write the reply).
+      const own = mine(who).find(
+        (o) => o.id === eq('id') && (!eq('status') || o.status === eq('status')),
+      );
+      if (!own || own.status !== 'pending') return send(200, []);
+      if (patch.status !== 'cancelled') {
+        return send(403, { code: '42501', message: 'new row violates row-level security policy' });
+      }
+      if ((patch.seller_note ?? null) !== (own.seller_note ?? null)) {
+        return send(403, { code: '42501', message: 'only the farm can write the reply' });
+      }
+      own.status = 'cancelled';
+      return send(200, [shape(own, url.searchParams.get('select') || '')]);
+    }
     // "update ... where id = X and status = <shown>": no row matches when the status moved on
     const row = mine(who).find(
       (o) => o.id === eq('id') && (!eq('status') || o.status === eq('status')),
@@ -877,6 +892,71 @@ async function main() {
     );
     await sp.waitForTimeout(300);
     await shot(sp, 'step9-seller-stale-390.png');
+
+    // ================= step 9: the buyer cancels (Moje narudžbe), the seller sees "Otkazano" =================
+    await bp.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await visible(bp, 'Livadski med').first().waitFor({ timeout: 20000 });
+    await lab(bp, 'Dodaj u korpu: Livadski med').click(); // one jar: "1 × Livadski med"
+    await visible(bp, 'Korpa').last().click();
+    await btn(bp, /^Pčelinjak Brdo: /).click();
+    await btn(bp, 'Naruči').click();
+    await visible(bp, 'Moje narudžbe').first().waitFor({ timeout: 15000 });
+    await visible(bp, 'Otkaži narudžbu').first().waitFor({ timeout: 15000 });
+    const mineId = ob.state.orders[ob.state.orders.length - 1].id;
+    check(
+      ob.state.rpc.length === 2 && ob.state.orders[ob.state.orders.length - 1].status === 'pending',
+      'the buyer made a second order (pending)',
+    );
+    check(
+      (await visible(bp, 'Otkaži narudžbu').count()) === 1,
+      'only the pending order has "Otkaži narudžbu" (the picked-up one has none)',
+    );
+    const writes = ob.state.patched.orders.length;
+    await btn(bp, 'Otkaži narudžbu').click();
+    await visible(bp, 'Da, otkaži').first().waitFor();
+    await btn(bp, 'Odustani').click();
+    check(
+      ob.state.patched.orders.length === writes &&
+        (await visible(bp, 'Otkaži narudžbu').count()) === 1,
+      '"Odustani" sends nothing and brings the button back',
+    );
+    await btn(bp, 'Otkaži narudžbu').click();
+    await visible(bp, 'Da, otkaži').first().waitFor();
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9c-buyer-cancel-confirm-390.png');
+    await btn(bp, 'Da, otkaži').click();
+    await visible(bp, 'Otkazano').first().waitFor({ timeout: 10000 });
+    const cancelWrites = ob.state.patched.orders.slice(writes);
+    check(
+      cancelWrites.length === 1 &&
+        JSON.stringify(cancelWrites[0].patch) === JSON.stringify({ status: 'cancelled' }) &&
+        decodeURIComponent(cancelWrites[0].query).includes('status=eq.pending') &&
+        decodeURIComponent(cancelWrites[0].query).includes(`id=eq.${mineId}`),
+      'one update: only status = cancelled, only "where the status is still pending", no seller_note',
+    );
+    check(
+      ob.state.orders.find((o) => o.id === mineId).status === 'cancelled' &&
+        (await visible(bp, 'Otkaži narudžbu').count()) === 0 &&
+        (await visible(bp, 'Čeka potvrdu farme').count()) === 0,
+      'the buyer sees "Otkazano" and no button any more',
+    );
+    await bp.waitForTimeout(300);
+    await shot(bp, 'step9c-buyer-cancelled-390.png');
+
+    // the seller's screen was open: the cancelled order shows "Otkazano" by itself (30 s refresh)
+    const card = sp
+      .getByLabel('Narudžba Mila Kupac')
+      .filter({ visible: true })
+      .filter({ hasText: '1 × Livadski med' });
+    await card.first().waitFor({ timeout: 45000 });
+    check(
+      (await card.getByText('Otkazano').filter({ visible: true }).count()) === 1 &&
+        (await card.getByRole('button').filter({ visible: true }).count()) === 0,
+      'the seller sees that order as "Otkazano", with no buttons',
+    );
+    await sp.waitForTimeout(300);
+    await shot(sp, 'step9c-seller-sees-cancelled-390.png');
+
     check(
       bs.errors.length === 0,
       'no console errors (buyer, step 9): ' + JSON.stringify(bs.errors),

@@ -1,9 +1,10 @@
 import { Redirect, router } from 'expo-router';
+import { useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCatalog } from '@/data/catalog-provider';
-import type { OrderStatus } from '@/data/types';
+import type { Order, OrderStatus } from '@/data/types';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate } from '@/lib/pickup';
 import { useAuth } from '@/state/auth';
@@ -23,14 +24,59 @@ export const statusLabel: Record<OrderStatus, { label: string; color: string }> 
   cancelled: { label: 'Otkazano', color: colors.bubblegum },
 };
 
+const STALE_ANSWERED = 'Farma je već odgovorila na narudžbu, pa se više ne može otkazati ovdje.';
+const STALE_NOT_RELOADED =
+  'Narudžba se u međuvremenu promijenila, ali listu nisam uspio da osvježim. Provjeri vezu i pokušaj ponovo.';
+const NOT_CANCELLED = 'Narudžba nije otkazana. Osvježi listu i pokušaj ponovo.';
+
+type Notice = { orderId: string; kind: 'error' | 'info'; text: string };
+
+/** What the buyer is told when the cancel found the order no longer pending (null: nothing to add). */
+function staleNotice(status: OrderStatus | null): Pick<Notice, 'kind' | 'text'> | null {
+  if (status === 'cancelled') return null; // already cancelled: the new status on the card says it
+  if (status === null) return { kind: 'info', text: STALE_NOT_RELOADED };
+  if (status === 'pending') return { kind: 'error', text: NOT_CANCELLED };
+  return { kind: 'info', text: STALE_ANSWERED };
+}
+
 export default function OrdersScreen() {
-  const { orders, ordersStatus, refreshOrders, syncOrders } = useStore();
+  const { orders, ordersStatus, refreshOrders, syncOrders, cancelOrder } = useStore();
   const { client, user, profile, profileError, ready, reloadProfile } = useAuth();
   const { catalog } = useCatalog();
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const isSeller = profile?.role === 'seller';
   // Statuses and replies refresh quietly when the screen opens and every 30 s while it is open.
   useAutoRefresh(syncOrders, !isSeller);
+
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const lock = useRef(false); // one cancel at a time; a second tap is ignored, not sent
+
+  const cancel = async (o: Order) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusyId(o.id);
+    setNotice(null);
+    try {
+      const res = await cancelOrder(o.id);
+      setConfirming(null);
+      if (res.kind === 'stale') {
+        const n = staleNotice(res.status);
+        if (n) setNotice({ orderId: o.id, ...n });
+      }
+    } catch (e) {
+      setNotice({
+        orderId: o.id,
+        kind: 'error',
+        text: e instanceof Error ? e.message : NOT_CANCELLED,
+      });
+      void syncOrders(); // show what the server really holds
+    } finally {
+      lock.current = false;
+      setBusyId(null);
+    }
+  };
 
   // A signed-in user's role decides which screen this is, so wait for it: no flash of the buyer screen.
   if (client && user && !profile) {
@@ -91,6 +137,9 @@ export default function OrdersScreen() {
           const farm = catalog.farms.find((f) => f.id === o.farmId);
           const farmName = farm?.name ?? 'Farma trenutno nije dostupna';
           const s = statusLabel[o.status];
+          const pending = o.status === 'pending';
+          const here = busyId === o.id;
+          const busy = busyId !== null;
           return (
             <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farmName}`}>
               <View style={styles.row}>
@@ -125,6 +174,48 @@ export default function OrdersScreen() {
                   <Text style={styles.quoteText}>{o.sellerNote}</Text>
                 </View>
               ) : null}
+              {notice?.orderId === o.id && (
+                <Text
+                  style={notice.kind === 'error' ? styles.error : styles.info}
+                  accessibilityRole="alert"
+                >
+                  {notice.text}
+                </Text>
+              )}
+              {pending &&
+                (confirming === o.id ? (
+                  <>
+                    <Body>Otkazati ovu narudžbu? Farma će vidjeti da je otkazana.</Body>
+                    <View style={styles.actions}>
+                      <View style={styles.flex}>
+                        <Button
+                          label={here ? 'Čuvam…' : 'Da, otkaži'}
+                          variant="dark"
+                          disabled={busy}
+                          onPress={() => void cancel(o)}
+                        />
+                      </View>
+                      <View style={styles.flex}>
+                        <Button
+                          label="Odustani"
+                          variant="light"
+                          disabled={busy}
+                          onPress={() => setConfirming(null)}
+                        />
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <Button
+                    label="Otkaži narudžbu"
+                    variant="light"
+                    disabled={busy}
+                    onPress={() => {
+                      setNotice(null);
+                      setConfirming(o.id);
+                    }}
+                  />
+                ))}
             </View>
           );
         })}
@@ -153,4 +244,8 @@ const styles = StyleSheet.create({
   quote: { backgroundColor: colors.cream, borderRadius: radii.button, padding: 12, gap: 2 },
   quoteLabel: { fontFamily: fonts.bodyBlack, fontSize: 12, color: colors.muted },
   quoteText: { fontFamily: fonts.body, fontSize: 15, color: colors.ink },
+  error: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.danger },
+  info: { fontFamily: fonts.bodyBlack, fontSize: 14, color: colors.deepGreen },
+  actions: { flexDirection: 'row', gap: 10 },
+  flex: { flex: 1 },
 });

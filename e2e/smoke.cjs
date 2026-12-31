@@ -151,6 +151,30 @@ async function main() {
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
 
+    // Step 9c on sample data: the buyer cancels one of the two pending orders (in memory)
+    const vegCard = page.getByLabel('Narudžba Zelena dolina').filter({ visible: true });
+    check(
+      (await page
+        .getByRole('button', { name: 'Otkaži narudžbu' })
+        .filter({ visible: true })
+        .count()) === 2,
+      'both pending orders have "Otkaži narudžbu"',
+    );
+    await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
+    await vegCard.getByRole('button', { name: 'Odustani' }).click();
+    check(
+      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 2,
+      '"Odustani" cancels nothing',
+    );
+    await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
+    await vegCard.getByRole('button', { name: 'Da, otkaži' }).click();
+    await vegCard.getByText('Otkazano').waitFor({ timeout: 10000 });
+    check(
+      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 1 &&
+        (await vegCard.getByRole('button').count()) === 0,
+      'the cancelled order shows "Otkazano" without buttons; the other stays pending',
+    );
+
     await page.getByLabel('Nazad').filter({ visible: true }).click();
     await page.getByText('Nalog', { exact: true }).filter({ visible: true }).click();
     await page.getByText(/Probni režim/).waitFor({ timeout: 10000 });

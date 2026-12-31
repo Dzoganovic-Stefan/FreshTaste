@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { send, writeOutcome } from './outcome';
 import type { CartLine, FarmOrder, Order, OrderStatus } from './types';
 
 const ITEM_COLUMNS = 'order_items(id, product_id, name, unit, price_cents, qty)';
@@ -114,4 +115,58 @@ export async function placeOrdersRemote(
     ...(notes && Object.keys(notes).length > 0 ? { p_notes: notes } : {}),
   });
   if (error) throw new Error(orderErrorMessage(error));
+}
+
+const CANCEL_UNKNOWN =
+  'Ne znamo da li je otkazivanje sačuvano jer je veza pala. Osvježi listu i provjeri status.';
+export const CANCEL_NOT_SAVED = 'Otkazivanje nije sačuvano. Provjeri vezu i pokušaj ponovo.';
+
+/** Server-side refusal of a cancel → message for the orders screen. */
+export function cancelErrorMessage(e: { message: string; code?: string }): string {
+  if (e.code === '42501' || e.code === 'PGRST301' || e.message.toLowerCase().includes('jwt')) {
+    return 'Prijava je istekla. Prijavi se ponovo.';
+  }
+  return CANCEL_NOT_SAVED;
+}
+
+/**
+ * The buyer cancels one of their own orders.
+ *
+ * Only `status` is written, and only `where id = X and status = 'pending'`: if the farm answered
+ * meanwhile, no row matches, nothing is written and the result is `'stale'` (the caller reloads and
+ * tells the buyer). Never sends `seller_note`.
+ * If no answer comes back, the order is read again before anything is decided: cancelled = done,
+ * another status = `'stale'`, still pending = not saved. Throws an Error with a message for the screen
+ * when the cancel was refused or its outcome cannot be known.
+ */
+export async function cancelOrder(client: SupabaseClient, id: string): Promise<Order | 'stale'> {
+  const res = await send(() =>
+    client
+      .from('orders')
+      .update({ status: 'cancelled' })
+      .eq('id', id)
+      .eq('status', 'pending')
+      .select(ORDER_COLUMNS)
+      .returns<OrderRow[]>(),
+  );
+  const outcome = writeOutcome(res);
+  if (outcome === 'ok') {
+    const row = res.data?.[0];
+    return row ? mapOrder(row) : 'stale'; // no row matched: the order is no longer pending
+  }
+  if (outcome === 'rejected') {
+    // The trigger names a status path that is closed: the order moved on, which is the stale case.
+    if (res.error!.message.toLowerCase().includes('invalid order status change')) return 'stale';
+    throw new Error(cancelErrorMessage(res.error!));
+  }
+
+  // The answer may have been lost on the way: read the order again before deciding.
+  const again = await send(() =>
+    client.from('orders').select(ORDER_COLUMNS).eq('id', id).maybeSingle<OrderRow>(),
+  );
+  if (again.error || !again.data) throw new Error(CANCEL_UNKNOWN);
+  const fresh = mapOrder(again.data);
+  if (fresh.status === 'cancelled') return fresh;
+  if (fresh.status !== 'pending') return 'stale';
+  throw new Error(CANCEL_NOT_SAVED);
 }

@@ -1,6 +1,9 @@
 import { fakeClient } from '@/test-supabase';
+import { lost, refused, sellerClient, serverError } from '@/test-seller';
 
 import {
+  cancelErrorMessage,
+  cancelOrder,
   FARM_ORDER_COLUMNS,
   fetchMyOrders,
   mapFarmOrder,
@@ -168,5 +171,94 @@ describe('messages (p_notes)', () => {
     ['violates check constraint "orders_buyer_note_len"', 'Narudžba nije poslata'],
   ])('maps note error "%s"', (message, part) => {
     expect(orderErrorMessage({ message })).toContain(part);
+  });
+});
+
+describe('cancelOrder (the buyer cancels)', () => {
+  it('writes only status = cancelled, only for that order and only while it is still pending', async () => {
+    const saved: OrderRow = { ...row, status: 'cancelled' };
+    const { client, calls } = sellerClient({ 'orders.update': { data: [saved] } });
+    const res = await cancelOrder(client, 'o1');
+    expect(res).toMatchObject({ id: 'o1', status: 'cancelled' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].payload).toEqual({ status: 'cancelled' }); // no seller_note, nothing else
+    expect(calls[0].filters).toEqual([
+      ['id', 'o1'],
+      ['status', 'pending'], // "if the farm did not answer meanwhile"
+    ]);
+  });
+
+  it("says 'stale' when no row matched (the farm answered): nothing else is written", async () => {
+    const { client, calls } = sellerClient({ 'orders.update': { data: [] } });
+    expect(await cancelOrder(client, 'o1')).toBe('stale');
+    expect(calls.filter((c) => c.op === 'update')).toHaveLength(1);
+    expect(calls.filter((c) => c.op === 'select')).toHaveLength(0);
+  });
+
+  it('a refusal becomes a message and the order is not read again', async () => {
+    const { client, calls } = sellerClient({ 'orders.update': refused('42501', 403) });
+    await expect(cancelOrder(client, 'o1')).rejects.toThrow('Prijava je istekla');
+    expect(calls.filter((c) => c.op === 'select')).toHaveLength(0);
+  });
+
+  it('the trigger saying the status path is closed means the order moved on: stale', async () => {
+    const { client } = sellerClient({
+      'orders.update': {
+        error: { message: 'invalid order status change: confirmed -> cancelled', code: '23514' },
+        status: 400,
+      },
+    });
+    expect(await cancelOrder(client, 'o1')).toBe('stale');
+  });
+
+  describe('when the answer is lost, the order is read again before anything is said', () => {
+    it.each([
+      ['the connection dropped', lost],
+      ['the server answered 503', serverError(503)],
+    ])('%s and the order is cancelled: it counts as done', async (_n, answer) => {
+      const { client, calls } = sellerClient({
+        'orders.update': answer,
+        'orders.select': { data: { ...row, status: 'cancelled' } },
+      });
+      expect(await cancelOrder(client, 'o1')).toMatchObject({ status: 'cancelled' });
+      expect(calls.filter((c) => c.op === 'update')).toHaveLength(1); // never sent twice
+      expect(calls.find((c) => c.op === 'select')!.filters).toEqual([['id', 'o1']]);
+    });
+
+    it('the order is in another status (the farm answered): stale', async () => {
+      const { client } = sellerClient({
+        'orders.update': lost,
+        'orders.select': { data: { ...row, status: 'confirmed' } },
+      });
+      expect(await cancelOrder(client, 'o1')).toBe('stale');
+    });
+
+    it('the order is still pending: told that it was not saved', async () => {
+      const { client } = sellerClient({ 'orders.update': lost, 'orders.select': { data: row } });
+      await expect(cancelOrder(client, 'o1')).rejects.toThrow('Otkazivanje nije sačuvano');
+    });
+
+    it.each([
+      ['the read fails too', lost],
+      ['the row cannot be seen', { data: null }],
+    ])('%s: told that it is unknown, nothing is claimed', async (_n, answer) => {
+      const { client } = sellerClient({ 'orders.update': lost, 'orders.select': answer });
+      await expect(cancelOrder(client, 'o1')).rejects.toThrow('Ne znamo da li je otkazivanje');
+    });
+  });
+
+  it('an update that throws is treated like a lost answer', async () => {
+    const { client } = sellerClient({
+      'orders.update': () => {
+        throw new Error('boom');
+      },
+      'orders.select': { data: { ...row, status: 'cancelled' } },
+    });
+    expect(await cancelOrder(client, 'o1')).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('cancelErrorMessage', () => {
+    expect(cancelErrorMessage({ message: 'x', code: '42501' })).toContain('Prijava je istekla');
+    expect(cancelErrorMessage({ message: 'timeout' })).toContain('Otkazivanje nije sačuvano');
   });
 });

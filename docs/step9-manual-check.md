@@ -2,24 +2,13 @@
 
 Ovo se ne može potpuno automatizovati: trebaju dva stvarna naloga, stvarna baza i (za tačku 25) pošta.
 `npm run e2e:seller` dokazuje izgled i tok na lažnoj bazi, `supabase/tests/rls.sql` dokazuje pravila baze.
-**Ništa od toga nije pokrenuto na pravoj bazi za ovu granu.** Ovdje se provjerava da sve radi zajedno.
+Pravila baze su provjerena i na pravoj bazi (migracija primijenjena 2026-12-31, `npm run db:test` = `RLS_TESTS_PASSED: 144 checks`).
+**Nijedan ekran nije proban na pravoj bazi sa dva stvarna naloga.** Ovdje se provjerava da sve radi zajedno.
 
-**Prije početka (obavezno, redom):**
-
-1. Pročitaj migraciju `supabase/migrations/20261230120000_seller_orders.sql`.
-2. Prije primjene, samo čitanjem, provjeri da nema duplikata za novi jedinstveni indeks (u Supabase SQL editoru).
-   Upit mora vratiti **0 redova**. Ako vrati redove, migracija bi pala na indeksu: javi, prvo se čiste duplikati.
-
-   ```sql
-   select farm_id, photo_url, count(*) from public.products
-   where photo_url is not null group by 1, 2 having count(*) > 1;
-   ```
-
-3. Primijeni migraciju uz tvoje odobrenje, ovim redom: `npm run db:push -- --dry-run` (smije se vidjeti samo ova migracija),
-   zatim `npm run db:push` **bez** `--include-seed`, zatim `npm run db:test`. Mora završiti sa
-   `RLS_TESTS_PASSED: 144 checks`.
-4. **Ovu granu spajaj tek poslije koraka 3**: aplikacija sa ove grane čita nove kolone (`buyer_note`, `seller_note`,
-   `buyer_email`) i bez migracije ne može da učita narudžbe.
+**Prije početka:** migracija `20261230120000_seller_orders.sql` je već primijenjena na pravu bazu (2026-12-31, uz tvoje odobrenje;
+dry-run, proba u `begin; … rollback;`, `db push` bez seeda, `db:test` 144 provjere). Ne treba je ponovo primjenjivati.
+Možeš samo čitanjem provjeriti: `npx supabase migration list --remote` pokazuje `20261230120000` s obje strane.
+Preduslov za spajanje grane je bila ova migracija (aplikacija sa grane čita `buyer_note`, `seller_note`, `buyer_email`): ispunjen je.
 
 Treba ti nalog prodavca sa odobrenom farmom i bar jednim proizvodom koji je "Ima" (korak 7), i nalog kupca (drugi email).
 Prijava ide kao u `docs/step4-manual-check.md`. Najlakše: prodavac na računaru (web), kupac na telefonu (Expo Go), ili obratno.
@@ -54,10 +43,12 @@ Prijava ide kao u `docs/step4-manual-check.md`. Najlakše: prodavac na računaru
 
 14. Nova narudžba (korak A). Prodavac **Potvrdi** sa porukom. Zatim promijeni poruku u polju: pojavljuje se
     **Sačuvaj poruku**; pritisni je. Status ostaje isti, kupac vidi novu poruku.
-15. Nova narudžba. Prodavac ima otvoren ekran i vidi **Nova narudžba**. U Supabase Table Editoru ručno postavi
-    `status` te narudžbe na `cancelled` (baza dozvoljava otkazivanje, dugmeta u aplikaciji nema).
-16. Prodavac pritisne **Potvrdi**: pojavljuje se poruka "Narudžba se u međuvremenu promijenila…",
-    lista se osvježava i kartica pokazuje **Otkazano**. Status se nije prepisao.
+15. Nova narudžba. Prodavac ima otvoren ekran i vidi **Nova narudžba**. Kupac u **Moje narudžbe** pritisne
+    **Otkaži narudžbu**, pa **Da, otkaži** (ne u Supabase panelu: otkazivanje ide preko dugmeta u aplikaciji).
+    Kupac vidi **Otkazano**.
+16. Prodavac, dok mu je ekran još star (u roku od oko 30 sekundi, prije osvježavanja), pritisne **Potvrdi**:
+    pojavljuje se poruka "Narudžba se u međuvremenu promijenila…", lista se osvježava i kartica pokazuje **Otkazano**.
+    Status se nije prepisao.
 17. Prodavac piše poruku duže od 300 znakova: polje ne dozvoljava više od 300.
 
 ## E. Privatnost (dva prodavca)
@@ -80,10 +71,22 @@ Prijava ide kao u `docs/step4-manual-check.md`. Najlakše: prodavac na računaru
     drugi dodir dobija poruku, ne nestaje bez traga.
 25. (Samo ako imaš poštu u telefonu) dodir na email kupca otvara novu poruku ka toj adresi.
 
+## H. Kupac otkazuje (dugme "Otkaži narudžbu")
+
+26. Kupac, **Moje narudžbe**: dugme **Otkaži narudžbu** ima samo narudžba sa statusom **Čeka potvrdu farme**.
+    Potvrđena, spremna, preuzeta i otkazana narudžba nemaju dugme.
+27. **Otkaži narudžbu** traži potvrdu (**Da, otkaži** / **Odustani**). **Odustani** ne mijenja ništa.
+    **Da, otkaži**: kartica pokazuje **Otkazano** i nema više dugmeta. Prodavac vidi **Otkazano** (do oko 30 sekundi).
+28. Farma je prva: prodavac **Potvrdi** narudžbu, a kupac (ekran mu je još star, prije osvježavanja) pritisne **Otkaži narudžbu**
+    i **Da, otkaži**. Piše "Farma je već odgovorila na narudžbu, pa se više ne može otkazati ovdje.", kartica pokazuje
+    **Potvrđeno**. Narudžba nije otkazana (provjeri samo čitanjem u Table Editoru).
+29. Isključi internet kupcu baš prije **Da, otkaži**, pritisni, vrati internet. Poruka ne smije da tvrdi da je otkazano ako nije
+    ("Otkazivanje nije sačuvano…" ili "Ne znamo da li je otkazivanje sačuvano…"); poslije osvježavanja kartica pokazuje pravi status.
+30. Dva brza dodira na **Da, otkaži**: jedno otkazivanje, nema greške.
+
 ## Šta ova provjera NE pokriva
 
 - Telefon (korak 9b, odgođen).
-- Dugme za otkazivanje kupcu (nije traženo; baza ga dozvoljava).
 - Brisanje naloga i brisanje `buyer_email` / `buyer_note` (korak 10a).
 
-Javi rezultat po tačkama (prošlo / palo). Dok ne javiš, redovi 9, 9db i 9f u `checks.md` ostaju `unresolved`.
+Javi rezultat po tačkama (prošlo / palo). Dok ne javiš, redovi 9, 9c i 9f u `checks.md` ostaju `unresolved` (red 9db je `pass`).
