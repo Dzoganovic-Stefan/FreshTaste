@@ -289,6 +289,50 @@ describe('Moje narudžbe: the answer to the cancel is lost', () => {
   });
 });
 
+describe('Moje narudžbe: a notice never outlives the status it was about', () => {
+  it('"we do not know" is gone when the next refresh shows the order cancelled', async () => {
+    const h = await open([order()]);
+    h.db.update = 'lost';
+    h.db.lostApplies = true; // it WAS cancelled, but the app cannot see it yet
+    h.db.down = true;
+    await pressButton('Otkaži narudžbu');
+    await pressButton('Da, otkaži');
+    expect(await screen.findByText(/Ne znamo da li je otkazivanje sačuvano/)).toBeTruthy();
+    h.db.down = false; // the connection is back; the 30 s refresh reads the truth
+    await tick(30_500);
+    expect(await screen.findByText('Otkazano')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Ne znamo/)).toBeNull();
+  });
+
+  it('"not saved, try again" is gone when the write lands late and the refresh shows it', async () => {
+    const h = await open([order()]);
+    h.db.update = 'lost';
+    await pressButton('Otkaži narudžbu');
+    await pressButton('Da, otkaži');
+    expect(await screen.findByText(/Otkazivanje nije sačuvano/)).toBeTruthy();
+    h.db.rows[0].status = 'cancelled'; // the first request reached the server after all
+    await tick(30_500);
+    expect(await screen.findByText('Otkazano')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/nije sačuvano/)).toBeNull();
+  });
+
+  it('"list not refreshed" gives way to the real answer once a refresh works', async () => {
+    const h = await open([order()]);
+    h.db.rows[0].status = 'confirmed';
+    await pressButton('Otkaži narudžbu');
+    h.db.down = true;
+    await pressButton('Da, otkaži');
+    expect(await screen.findByText(/listu nisam uspio da osvježim/)).toBeTruthy();
+    h.db.down = false;
+    await tick(30_500);
+    expect(await screen.findByText('Potvrđeno')).toBeTruthy();
+    expect(screen.getByText(FARM_ANSWERED)).toBeTruthy();
+    expect(screen.queryByText(/listu nisam uspio/)).toBeNull();
+  });
+});
+
 describe('Moje narudžbe: two quick taps', () => {
   it('"Da, otkaži" tapped twice in the same instant sends one write', async () => {
     const h = await open([order()]);

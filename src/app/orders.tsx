@@ -31,6 +31,18 @@ const NOT_CANCELLED = 'Narudžba nije otkazana. Osvježi listu i pokušaj ponovo
 
 type Notice = { orderId: string; kind: 'error' | 'info'; text: string };
 
+/**
+ * The text under an order after a cancel attempt, chosen from the status the card has NOW: a refresh
+ * can move the order on after the notice was made, and an old text must not stay next to a new status.
+ * pending = what the attempt left; cancelled = nothing (the status says it); anything else = the farm
+ * answered.
+ */
+function noticeFor(notice: Notice | null, o: Order): Pick<Notice, 'kind' | 'text'> | null {
+  if (notice?.orderId !== o.id || o.status === 'cancelled') return null;
+  if (o.status === 'pending') return notice;
+  return { kind: 'info', text: STALE_ANSWERED };
+}
+
 /** What the buyer is told when the cancel found the order no longer pending (null: nothing to add). */
 function staleNotice(status: OrderStatus | null): Pick<Notice, 'kind' | 'text'> | null {
   if (status === 'cancelled') return null; // already cancelled: the new status on the card says it
@@ -140,6 +152,7 @@ export default function OrdersScreen() {
           const pending = o.status === 'pending';
           const here = busyId === o.id;
           const busy = busyId !== null;
+          const note = noticeFor(notice, o);
           return (
             <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farmName}`}>
               <View style={styles.row}>
@@ -174,12 +187,12 @@ export default function OrdersScreen() {
                   <Text style={styles.quoteText}>{o.sellerNote}</Text>
                 </View>
               ) : null}
-              {notice?.orderId === o.id && (
+              {note && (
                 <Text
-                  style={notice.kind === 'error' ? styles.error : styles.info}
+                  style={note.kind === 'error' ? styles.error : styles.info}
                   accessibilityRole="alert"
                 >
-                  {notice.text}
+                  {note.text}
                 </Text>
               )}
               {pending &&
