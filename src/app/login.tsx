@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DISPLAY_NAME_MAX } from '@/data/limits';
 import {
   isValidEmail,
   type Role,
@@ -173,6 +174,8 @@ export default function LoginScreen() {
                   value={name}
                   onChangeText={setName}
                   autoComplete="name"
+                  maxLength={DISPLAY_NAME_MAX}
+                  limitHint
                   placeholder="Kako da te zovemo"
                 />
                 <Text style={styles.label}>Ko si ti? Ovo se kasnije ne može promijeniti.</Text>

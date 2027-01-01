@@ -286,6 +286,8 @@ function makeBackend(me) {
   }
   function placeOrders(who, b, send) {
     s.rpc.push(b);
+    // a test can make the database refuse the order, as it does at a limit of step 9d
+    if (s.refuseOrder) return send(400, { code: 'P0001', message: s.refuseOrder });
     const prices = new Map([demoProduct, ...moreProducts, ...s.products].map((x) => [x.id, x]));
     const byFarm = new Map();
     for (const l of b.p_lines) {
@@ -1011,6 +1013,29 @@ async function main() {
     check(await allThree(), 'and all three are still there after a reload');
     await tp.waitForTimeout(300);
     await shot(tp, 'step9e-three-orders-390.png');
+    // step 9d: the database refuses an order at a limit; the screen says why and keeps the cart
+    te.state.refuseOrder = 'limit: pending orders (at most 10)';
+    await btn(tp, 'Nastavi kupovinu').click();
+    await lab(tp, 'Dodaj u korpu: Livadski med').click();
+    await visible(tp, 'Korpa').last().click();
+    await field(tp, 'Poruka farmi: Pčelinjak Brdo').fill('Stižemo u 10');
+    await btn(tp, /^Pčelinjak Brdo: /).click();
+    await btn(tp, 'Naruči').click();
+    await visible(tp, /najviše 10 narudžbi koje čekaju potvrdu farme/)
+      .first()
+      .waitFor({ timeout: 10000 });
+    check(
+      (await lab(tp, 'Količina: 1').isVisible()) &&
+        (await field(tp, 'Poruka farmi: Pčelinjak Brdo').inputValue()) === 'Stižemo u 10' &&
+        te.state.orders.length === 3,
+      'at the order limit: a clear message, the cart and the note stay, no order is made',
+    );
+    await visible(tp, /najviše 10 narudžbi/)
+      .first()
+      .scrollIntoViewIfNeeded();
+    await tp.waitForTimeout(300);
+    await shot(tp, 'step9d-cart-limit-390.png');
+    // the refused request itself shows up as a failed resource, which newSession already ignores
     check(ts.errors.length === 0, 'no console errors (three orders): ' + JSON.stringify(ts.errors));
   } finally {
     await browser.close();

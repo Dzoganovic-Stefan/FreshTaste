@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import { limitMessage, PICTURE_LIMIT_MESSAGE, PICTURES_PER_FARM_MAX } from '@/data/limits';
+
 import { base64ToBytes, hasMetadata, isJpeg, stripJpegMetadata, toArrayBuffer } from './jpeg';
 
 export const BUCKET = 'farm-images';
@@ -98,7 +100,11 @@ let seq = 0;
 export const uniqueName = () =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}${(seq++).toString(36)}`;
 
+const NOT_SENT = 'Slika nije poslata. Provjeri vezu i pokušaj ponovo.';
+
 export function storageErrorMessage(e: { message: string }): string {
+  const limit = limitMessage(e);
+  if (limit) return limit;
   const m = e.message.toLowerCase();
   if (m.includes('mime') || m.includes('not supported')) return WRONG_TYPE;
   if (m.includes('size') || m.includes('too large') || m.includes('exceed')) {
@@ -107,7 +113,7 @@ export function storageErrorMessage(e: { message: string }): string {
   if (m.includes('row-level') || m.includes('policy') || m.includes('unauthorized')) {
     return 'Nemaš pravo da dodaš sliku u ovu farmu.';
   }
-  return 'Slika nije poslata. Provjeri vezu i pokušaj ponovo.';
+  return NOT_SENT;
 }
 
 /** Uploads to `<farmId>/<kind>-<unique>.jpg` and returns the public URL. */
@@ -128,7 +134,15 @@ export async function uploadFarmImage(
     cacheControl: '31536000',
     upsert: false,
   });
-  if (error) throw new ImageError(storageErrorMessage(error));
+  if (error) {
+    let message = storageErrorMessage(error);
+    // The Storage API may answer the database's refusal in its own words: ask the folder itself.
+    if (message === NOT_SENT) {
+      const all = await bucket.list(farmId, { limit: PICTURES_PER_FARM_MAX }).catch(() => null);
+      if ((all?.data?.length ?? 0) >= PICTURES_PER_FARM_MAX) message = PICTURE_LIMIT_MESSAGE;
+    }
+    throw new ImageError(message);
+  }
   // On phones a body can arrive empty. Compare the stored size with what was sent.
   const listed = await bucket.list(farmId, { search: file, limit: 1 }).catch(() => null);
   const stored = listed?.data?.find((f) => f.name === file);

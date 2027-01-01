@@ -575,18 +575,22 @@ begin
     perform set_config('request.jwt.claim.sub', v_sx::text, true);
     set local role authenticated;
     insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
-      values (v_fx, 'Slika 1', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
+      values (v_fx, 'Slika 1', 'honey', 100, 'kg', public.farm_images_base() || v_fx || '/product-1.jpg');
     begin insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
-      values (v_fx, 'Slika 1 opet', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
+      values (v_fx, 'Slika 1 opet', 'honey', 100, 'kg', public.farm_images_base() || v_fx || '/product-1.jpg');
       raise exception 'TEST FAILED: two products with the same picture on one farm';
     exception when unique_violation then t := t + 1; end;
     insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Bez slike 1', 'honey', 100, 'kg');
     insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Bez slike 2', 'honey', 100, 'kg');
     t := t + 1; -- products without a picture are not limited
     reset role;
-    insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
-      values (v_fy, 'Ista adresa, druga farma', 'honey', 100, 'kg', 'https://x.test/farm-images/' || v_fx || '/product-1.jpg');
-    t := t + 1; -- the rule is per farm
+    -- the index is per farm; since step 9d another farm cannot use this link at all (not even the admin)
+    if (select indexdef from pg_indexes where schemaname = 'public' and indexname = 'products_farm_photo_uniq')
+       not like '%(farm_id, photo_url)%' then raise exception 'TEST FAILED: the picture index must be per farm'; end if;
+    begin insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fy, 'Ista adresa, druga farma', 'honey', 100, 'kg', public.farm_images_base() || v_fx || '/product-1.jpg');
+      raise exception 'TEST FAILED: a farm used the picture of another farm';
+    exception when check_violation then t := t + 1; end;
 
     -- the catalog: one place_orders with four arguments, a trigger that is not security definer, column grants
     if (select count(*) from pg_proc where proname = 'place_orders' and pronamespace = 'public'::regnamespace) <> 1
@@ -600,6 +604,241 @@ begin
        or has_column_privilege('anon', 'public.orders', 'seller_note', 'UPDATE')
        or has_function_privilege('anon', 'public.place_orders(jsonb, jsonb, uuid, jsonb)', 'EXECUTE') then
       raise exception 'TEST FAILED: column and function grants of step 9'; end if; t := t + 1;
+  end;
+
+  ---------------------------------------------------------------- step 9d: limits
+  reset role;
+  declare
+    v_f uuid := gen_random_uuid();  -- buyer F (pending limit)
+    v_g uuid := gen_random_uuid();  -- buyer G (daily limit)
+    v_h uuid := gen_random_uuid();  -- buyer H (not affected by the others)
+    v_long_name uuid := gen_random_uuid();
+    v_long_mail uuid := gen_random_uuid();
+    v_space uuid := gen_random_uuid();
+    v_base text := public.farm_images_base();
+    v_req1 uuid := gen_random_uuid();
+    v_first_id uuid;
+    v_id uuid;
+    v_text text;
+    k int;
+    c int;
+    v_cart_x jsonb := json_build_array(json_build_object('product_id', v_px, 'qty', 1))::jsonb;
+    v_cart_xy jsonb := json_build_array(json_build_object('product_id', v_px, 'qty', 1), json_build_object('product_id', v_py, 'qty', 1))::jsonb;
+    v_dx jsonb := json_build_object(v_fx, v_d)::jsonb;
+    v_dxy jsonb := json_build_object(v_fx, v_d, v_fy, v_d)::jsonb;
+  begin
+    insert into auth.users (id, email, raw_user_meta_data) values
+      (v_f, 'f-' || v_f || '@test.invalid', '{"display_name":"Buyer F"}'),
+      (v_g, 'g-' || v_g || '@test.invalid', '{"display_name":"Buyer G"}'),
+      (v_h, 'h-' || v_h || '@test.invalid', '{"display_name":"Buyer H"}');
+
+    ---- at most 10 pending orders
+    perform set_config('request.jwt.claims', json_build_object('sub', v_f, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_f::text, true);
+    set local role authenticated;
+    select id into v_first_id from public.place_orders(v_cart_x, v_dx, v_req1);
+    for k in 2..9 loop perform public.place_orders(v_cart_x, v_dx, gen_random_uuid()); end loop;
+    -- a cart of two farms would make 11: refused as a whole
+    begin perform public.place_orders(v_cart_xy, v_dxy, gen_random_uuid());
+      raise exception 'TEST FAILED: a cart of two farms went over 10 pending orders';
+    exception when raise_exception then if sqlerrm not like 'limit: pending%' then raise; end if; t := t + 1; end;
+    if (select count(*) from public.orders where buyer_id = v_f) <> 9 then raise exception 'TEST FAILED: a refused cart left orders behind'; end if; t := t + 1;
+    select count(*) into c from public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+    if c <> 1 then raise exception 'TEST FAILED: the 10th pending order must be allowed'; end if; t := t + 1;
+    begin perform public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+      raise exception 'TEST FAILED: an 11th pending order was made';
+    exception when raise_exception then if sqlerrm not like 'limit: pending%' then raise; end if; t := t + 1; end;
+    begin perform public.place_orders(v_cart_x, v_dx);
+      raise exception 'TEST FAILED: an 11th pending order without a request id';
+    exception when raise_exception then if sqlerrm not like 'limit: pending%' then raise; end if; t := t + 1; end;
+    -- a repeat of an earlier request still returns its orders
+    if (select id from public.place_orders(v_cart_x, v_dx, v_req1)) is distinct from v_first_id then
+      raise exception 'TEST FAILED: repeat at the pending limit did not return the first order'; end if; t := t + 1;
+    if (select count(*) from public.orders where buyer_id = v_f) <> 10 then raise exception 'TEST FAILED: 10 orders expected'; end if; t := t + 1;
+    -- a cancelled order frees a place
+    update public.orders set status = 'cancelled' where id = v_first_id;
+    select count(*) into c from public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+    if c <> 1 then raise exception 'TEST FAILED: ordering after a cancel'; end if; t := t + 1;
+    -- the farm's answer frees one too
+    reset role;
+    update public.orders set status = 'confirmed' where id in (select id from public.orders where buyer_id = v_f and status = 'pending' limit 2);
+    set local role authenticated;
+    select count(*) into c from public.place_orders(v_cart_xy, v_dxy, gen_random_uuid());
+    if c <> 2 then raise exception 'TEST FAILED: a cart of two farms that reaches exactly 10 pending'; end if; t := t + 1;
+
+    ---- at most 30 orders in 24 hours, cancelled ones count
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_g, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_g::text, true);
+    set local role authenticated;
+    for k in 1..29 loop
+      select id into v_id from public.place_orders(v_cart_x, v_dx, case when k = 1 then v_req1 else gen_random_uuid() end);
+      if k = 1 then v_first_id := v_id; end if;
+      update public.orders set status = 'cancelled' where id = v_id;
+    end loop;
+    begin perform public.place_orders(v_cart_xy, v_dxy, gen_random_uuid());
+      raise exception 'TEST FAILED: a cart of two farms went over 30 orders a day';
+    exception when raise_exception then if sqlerrm not like 'limit: daily%' then raise; end if; t := t + 1; end;
+    select id into v_id from public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+    if v_id is null then raise exception 'TEST FAILED: the 30th order of the day must be allowed'; end if; t := t + 1;
+    update public.orders set status = 'cancelled' where id = v_id;
+    begin perform public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+      raise exception 'TEST FAILED: a 31st order in 24 hours';
+    exception when raise_exception then if sqlerrm not like 'limit: daily%' then raise; end if; t := t + 1; end;
+    if (select id from public.place_orders(v_cart_x, v_dx, v_req1)) is distinct from v_first_id then
+      raise exception 'TEST FAILED: repeat at the daily limit did not return the first order'; end if; t := t + 1;
+    -- one second younger than 24 hours still counts, exactly 24 hours does not
+    reset role;
+    update public.orders set created_at = now() - interval '24 hours' + interval '1 second' where id = v_first_id;
+    set local role authenticated;
+    begin perform public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+      raise exception 'TEST FAILED: an order younger than 24 hours was not counted';
+    exception when raise_exception then if sqlerrm not like 'limit: daily%' then raise; end if; t := t + 1; end;
+    reset role;
+    update public.orders set created_at = now() - interval '24 hours' where id = v_first_id;
+    set local role authenticated;
+    select count(*) into c from public.place_orders(v_cart_x, v_dx, gen_random_uuid());
+    if c <> 1 then raise exception 'TEST FAILED: an order 24 hours old must not count'; end if; t := t + 1;
+    -- the limits are per buyer
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_h, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_h::text, true);
+    set local role authenticated;
+    select count(*) into c from public.place_orders(v_cart_xy, v_dxy, gen_random_uuid());
+    if c <> 2 then raise exception 'TEST FAILED: another buyer is not affected'; end if; t := t + 1;
+
+    ---- longest texts: exactly at the limit and one over (letters with accents count as one)
+    update public.profiles set display_name = repeat('č', 60) where id = v_h;
+    t := t + 1;
+    begin update public.profiles set display_name = repeat('č', 61) where id = v_h;
+      raise exception 'TEST FAILED: a name of 61 characters';
+    exception when check_violation then t := t + 1; end;
+
+    reset role;
+    insert into auth.users (id, email, raw_user_meta_data) values
+      (v_long_name, 'n-' || v_long_name || '@test.invalid', json_build_object('display_name', repeat('Š', 200))::jsonb),
+      (v_long_mail, repeat('m', 100) || v_long_mail || '@test.invalid', '{}'),
+      (v_space, 's-' || v_space || '@test.invalid', json_build_object('display_name', repeat('a', 59) || ' bcd')::jsonb);
+    if (select display_name from public.profiles where id = v_long_name) is distinct from repeat('Š', 60) then
+      raise exception 'TEST FAILED: a long name at sign-up must be cut to 60'; end if; t := t + 1;
+    if (select display_name from public.profiles where id = v_long_mail) is distinct from repeat('m', 60) then
+      raise exception 'TEST FAILED: a long email name at sign-up must be cut to 60'; end if; t := t + 1;
+    if (select display_name from public.profiles where id = v_space) is distinct from repeat('a', 59) then
+      raise exception 'TEST FAILED: no space left at the end of a cut name'; end if; t := t + 1;
+
+    perform set_config('request.jwt.claims', json_build_object('sub', v_sx, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_sx::text, true);
+    set local role authenticated;
+    update public.farms set name = repeat('a', 60), town = repeat('b', 60), pickup_address = repeat('c', 120),
+      pickup_hours = repeat('d', 60), description = repeat('e', 1000) where id = v_fx;
+    get diagnostics c = row_count;
+    if c <> 1 then raise exception 'TEST FAILED: farm texts of exactly the longest length'; end if; t := t + 1;
+    foreach v_text in array array['name:61', 'town:61', 'pickup_address:121', 'pickup_hours:61', 'description:1001'] loop
+      begin
+        execute format('update public.farms set %I = repeat(''x'', %s) where id = %L', split_part(v_text, ':', 1), split_part(v_text, ':', 2), v_fx);
+        raise exception 'TEST FAILED: too long farm text accepted (%)', v_text;
+      exception when check_violation then t := t + 1; end;
+    end loop;
+    update public.products set name = repeat('n', 60), unit = repeat('u', 40) where id = v_px;
+    get diagnostics c = row_count;
+    if c <> 1 then raise exception 'TEST FAILED: product texts of exactly the longest length'; end if; t := t + 1;
+    begin update public.products set name = repeat('n', 61) where id = v_px;
+      raise exception 'TEST FAILED: product name of 61';
+    exception when check_violation then t := t + 1; end;
+    begin update public.products set unit = repeat('u', 41) where id = v_px;
+      raise exception 'TEST FAILED: unit of 41';
+    exception when check_violation then t := t + 1; end;
+
+    ---- picture links: empty, or our bucket and the folder of this farm
+    update public.farms set logo_url = v_base || v_fx || '/logo-a1.jpg', cover_url = v_base || v_fx || '/cover-a_1.webp' where id = v_fx;
+    update public.products set photo_url = v_base || v_fx || '/product-a1.png' where id = v_px;
+    t := t + 1;
+    update public.farms set logo_url = '', cover_url = null where id = v_fx;
+    update public.products set photo_url = null where id = v_px;
+    t := t + 1;
+    foreach v_text in array array[
+      'https://evil.example/logo.jpg',
+      'https://evil.example/storage/v1/object/public/farm-images/' || v_fx || '/logo.jpg',
+      replace(v_base, '.supabase.co', '.supabase.co.evil.example') || v_fx || '/logo.jpg',
+      overlay(v_base placing 'z' from 9 for 1) || v_fx || '/logo.jpg', -- another project: same length, same path
+      v_base || v_fy || '/logo.jpg',
+      v_base || v_fx || '/../' || v_fy || '/logo.jpg',
+      v_base || v_fx || '/..',
+      v_base || v_fx || '/%2e%2e%2f' || v_fy || '%2flogo.jpg',
+      v_base || v_fx || '/sub/logo.jpg',
+      v_base || v_fx || '/logo.jpg?x=1',
+      v_base || v_fx || '/logo.svg',
+      v_base || v_fx || '/',
+      replace(v_base, '/farm-images/', '/other-bucket/') || v_fx || '/logo.jpg',
+      ' ' || v_base || v_fx || '/logo.jpg',
+      v_base || v_fx || '/logo.jpg' || chr(10)
+    ] loop
+      begin update public.farms set logo_url = v_text where id = v_fx;
+        raise exception 'TEST FAILED: logo link accepted: %', v_text;
+      exception when check_violation then t := t + 1; end;
+    end loop;
+    begin update public.farms set cover_url = v_base || v_fy || '/cover.jpg' where id = v_fx;
+      raise exception 'TEST FAILED: cover from another farm';
+    exception when check_violation then t := t + 1; end;
+    begin update public.products set photo_url = v_base || v_fy || '/product.jpg' where id = v_px;
+      raise exception 'TEST FAILED: product picture from another farm';
+    exception when check_violation then t := t + 1; end;
+    begin insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fx, 'Tuđi link', 'honey', 100, 'kg', 'https://evil.example/a.jpg');
+      raise exception 'TEST FAILED: product added with a foreign link';
+    exception when check_violation then t := t + 1; end;
+
+    ---- at most 100 products per farm
+    update public.products set photo_url = v_base || v_fx || '/product-limit.jpg' where id = v_px;
+    select count(*) into c from public.products where farm_id = v_fx;
+    insert into public.products (farm_id, name, category, price_cents, unit)
+      select v_fx, 'Punjenje ' || g, 'honey', 100, 'kg' from generate_series(1, 99 - c) g;
+    insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Stoti', 'honey', 100, 'kg');
+    if (select count(*) from public.products where farm_id = v_fx) <> 100 then raise exception 'TEST FAILED: the 100th product must be allowed'; end if; t := t + 1;
+    begin insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, '101.', 'honey', 100, 'kg');
+      raise exception 'TEST FAILED: a 101st product';
+    exception when raise_exception then if sqlerrm not like 'limit: products%' then raise; end if; t := t + 1; end;
+    -- a repeated save of an existing product is still "already there", not "limit"
+    begin insert into public.products (farm_id, name, category, price_cents, unit, photo_url)
+      values (v_fx, 'Ponovo', 'honey', 100, 'kg', v_base || v_fx || '/product-limit.jpg');
+      raise exception 'TEST FAILED: duplicate picture accepted at the limit';
+    exception when unique_violation then t := t + 1; end;
+    update public.products set price_cents = 777, in_stock = false where id = v_px; get diagnostics c = row_count;
+    if c <> 1 then raise exception 'TEST FAILED: editing at the product limit'; end if; t := t + 1;
+    delete from public.products where farm_id = v_fx and name = 'Stoti'; get diagnostics c = row_count;
+    if c <> 1 then raise exception 'TEST FAILED: deleting at the product limit'; end if; t := t + 1;
+    begin insert into public.products (farm_id, name, category, price_cents, unit)
+      select v_fx, 'Dva odjednom ' || g, 'honey', 100, 'kg' from generate_series(1, 2) g;
+      raise exception 'TEST FAILED: one insert of two rows went over 100';
+    exception when raise_exception then if sqlerrm not like 'limit: products%' then raise; end if; t := t + 1; end;
+    insert into public.products (farm_id, name, category, price_cents, unit) values (v_fx, 'Opet stoti', 'honey', 100, 'kg');
+    t := t + 1;
+
+    ---- at most 150 pictures per farm
+    select count(*) into c from storage.objects where bucket_id = 'farm-images' and starts_with(name, v_fx || '/');
+    insert into storage.objects (bucket_id, name) select 'farm-images', v_fx || '/fill-' || g || '.jpg' from generate_series(1, 149 - c) g;
+    insert into storage.objects (bucket_id, name) values ('farm-images', v_fx || '/the-150th.jpg');
+    if (select count(*) from storage.objects where bucket_id = 'farm-images' and starts_with(name, v_fx || '/')) <> 150 then
+      raise exception 'TEST FAILED: the 150th picture must be allowed'; end if; t := t + 1;
+    begin insert into storage.objects (bucket_id, name) values ('farm-images', v_fx || '/the-151st.jpg');
+      raise exception 'TEST FAILED: a 151st picture';
+    exception when raise_exception then if sqlerrm not like 'limit: pictures%' then raise; end if; t := t + 1; end;
+    begin insert into storage.objects (bucket_id, name) values ('farm-images', v_fx || '/deeper/file.jpg');
+      raise exception 'TEST FAILED: a picture in a subfolder went over the limit';
+    exception when raise_exception then if sqlerrm not like 'limit: pictures%' then raise; end if; t := t + 1; end;
+    delete from storage.objects where name = v_fx || '/the-150th.jpg'; get diagnostics c = row_count;
+    if c <> 1 then raise exception 'TEST FAILED: deleting at the picture limit'; end if; t := t + 1;
+    insert into storage.objects (bucket_id, name) values ('farm-images', v_fx || '/again.jpg');
+    t := t + 1;
+
+    -- another farm has its own count
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_sy, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', v_sy::text, true);
+    set local role authenticated;
+    insert into public.products (farm_id, name, category, price_cents, unit) values (v_fy, 'Y dalje', 'honey', 100, 'kg');
+    insert into storage.objects (bucket_id, name) values ('farm-images', v_fy || '/still-fine.jpg');
+    t := t + 1;
   end;
 
   reset role;

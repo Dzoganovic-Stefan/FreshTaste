@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '@/data/catalog-provider';
+import { ADDRESS_MAX, FARM_NAME_MAX, TOWN_MAX } from '@/data/limits';
 import { saveFarm, validateFarm, type FarmInput } from '@/data/seller';
 import type { OwnFarm } from '@/data/types';
 import type { LatLng } from '@/lib/geo';
@@ -184,13 +185,26 @@ function FarmForm({ farm }: { farm: OwnFarm | null }) {
         onError={setError}
       />
 
-      <TextField label="Naziv farme" value={name} onChangeText={setName} maxLength={60} />
-      <TextField label="Mjesto" value={town} onChangeText={setTown} maxLength={60} />
+      <TextField
+        label="Naziv farme"
+        value={name}
+        onChangeText={setName}
+        maxLength={FARM_NAME_MAX}
+        limitHint
+      />
+      <TextField
+        label="Mjesto"
+        value={town}
+        onChangeText={setTown}
+        maxLength={TOWN_MAX}
+        limitHint
+      />
       <TextField
         label="Adresa za preuzimanje"
         value={address}
         onChangeText={setAddress}
-        maxLength={120}
+        maxLength={ADDRESS_MAX}
+        limitHint
       />
 
       <View style={styles.block}>

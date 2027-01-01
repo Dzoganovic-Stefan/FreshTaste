@@ -61,6 +61,8 @@ Kasnije (NIJE u MVP): mapa, nagrade/stamp kartica, dostava, online plaćanje.
 
 11. Korak 9d (2026-12-31): granice iz reda 9d u checks.md. Migracija se samo piše i testira lokalno; na pravu bazu ide tek uz Stefanovo odobrenje, poslije upita iz njenog zaglavlja. Aplikacija sa `main` radi i poslije nje (isti parametri `place_orders`; predugačko ime skraćuje baza).
 
+12. Korak 9d, posljedice koje treba znati: (a) baza prima samo linkove slika sa adrese projekta `wuxqhsvzymstgjuloofy` (funkcija `public.farm_images_base()`); drugi projekat ili lokalni Supabase mora zamijeniti tu funkciju. (b) Nova slika se prvo šalje, pa se stara briše, zato se na tačno 150 slika ne može ni zamijeniti slika postojećeg proizvoda; izmjena teksta i brisanje rade. (c) Slike koje su ostale bez proizvoda (izgubljen odgovor) broje se u 150, a prodavac ih ne može obrisati iz aplikacije. (d) Granica od 10 i 30 narudžbi ne važi u probnom režimu (bez baze).
+
 ## Numeracija
 
 Koraci 7a i 10a su dodati 2026-12-27 bez prenumerisanja, da brojevi 7–11 u kodu, testovima i dokumentima ostanu isti.

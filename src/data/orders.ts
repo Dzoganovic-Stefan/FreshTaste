@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { limitMessage } from './limits';
 import { send, writeOutcome } from './outcome';
 import type { CartLine, FarmOrder, Order, OrderStatus } from './types';
 
@@ -71,6 +72,8 @@ export async function fetchMyOrders(client: SupabaseClient): Promise<Order[]> {
 
 /** Server-side error → message for the cart screen. */
 export function orderErrorMessage(e: { message: string; code?: string }): string {
+  const limit = limitMessage(e);
+  if (limit) return limit;
   const m = e.message.toLowerCase();
   if (m.includes('product unavailable')) {
     return 'Neki proizvod u korpi više nije dostupan. Ukloni ga i pokušaj ponovo.';
