@@ -9,7 +9,7 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - Done: step 3, merged 2026-12-27 (PR #6): schema, RLS, `place_orders`, seed applied to Stefan's project `fresh_taste`; checks.md `pass`. Branch also fixes `format:check` (config.jsonc formatted, lint-staged covers .jsonc).
 - Step 4 merged 2026-12-27 (PR #7), before the manual check. Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
 - Done: step 7a Moja farma + step 7 Moji proizvodi / Dodaj proizvod, merged 2026-12-30 (PR #9). Stefan reported on 2026-12-30 that he passed docs/step7-manual-check.md; on 2026-12-31 he corrected this: he checked steps 7 and 7a ONLY in a browser on his Mac (his report; Claude did not see it). Login on the phone and sending a picture with the phone camera were NOT checked. Row 7a stays `pass` (no camera in its requirement), row 7 is back to `unresolved` in checks.md. The step 7 migration is applied to the real project (checks.md row 7db).
-- Running: step 9 seller orders on branch `step-9-seller-orders` (from main ee88ae9, pushed, NOT merged; migration applied to the real project on 2026-12-31, see the entry below). Rows 9, 9c and 9f in checks.md are `unresolved`, row 9db is `pass`.
+- Done: step 9 seller orders + buyer cancel, PR #10 merged into main (7646d36). Stefan reported on 2026-12-31 "sve u redu" for step 9. Phone and camera remain unchecked. Row 9f is `pass`, row 9db is `pass`; rows 9 and 9c keep their verdicts.
 - Blocked: nothing. Step 4 and step 8 (with the database) wait for Stefan's manual check. Stefan merges, not Claude.
 - Before the pilot: `place_orders` must reject sellers and must not create a second order when the app retries after a lost response. Done in migration `20261229120000_seller_approval_images.sql`, applied to the real project on 2026-12-30. It dropped the old `place_orders(jsonb, jsonb)`; the merge of PR #9 brought the app that calls the new one, so `main` can order again. (Note for step 9: its migration drops the three-argument `place_orders` too; `main`'s app keeps ordering after it because a call without `p_notes` still works.)
 - Not started: 9b phone, 10 push + counter, 10a account deletion (now also clears `buyer_email` and `buyer_note`), 11 final check.
@@ -74,14 +74,13 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 - Manual city entry for buyer location is not built.
 - Step 4 manual check (real email link and code on web and phone) not done.
-- Seller screens are on main (PR #9). Seller orders (step 9) are on branch `step-9-seller-orders` (not merged).
+- Seller screens (PR #9) and seller orders (PR #10) are on main.
 - (Resolved by the merge of PR #9, see Plan.) Since 2026-12-31 the step 9 migration is also on the real project; `main` still orders because calls without `p_notes` work.
 - `npm run e2e:live` has not been run against the migrated project (not covered by Stefan's approval).
 - Step 7 and 7a: Stefan's manual check was done only in a browser on his Mac (corrected 2026-12-31). Still open: login on the phone and a picture sent from the phone camera (row 7 is `unresolved`).
 
 ## Next action
 
-- Stefan: docs/step9-manual-check.md with two real accounts (buyer and seller), then review and merge `step-9-seller-orders`. Row 9 stays `unresolved` until then.
 - Stefan: login on the phone and a picture sent from the phone camera (row 7 is `unresolved` until then; steps 7 and 7a were checked only in a browser on his Mac).
 - Stefan: docs/step4-manual-check.md (real email link and 6-digit code on web and phone; step 4 stays `unresolved`).
 - Optional, needs his OK each time: `npm run e2e:live` against the real project (not run so far).
