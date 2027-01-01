@@ -8,6 +8,8 @@ jest.mock('expo-router', () => {
   return {
     Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
     router: { push: jest.fn() },
+    useFocusEffect: (effect: () => void | (() => void)) =>
+      jest.requireActual('@/test-focus').useFocusEffect(effect),
   };
 });
 

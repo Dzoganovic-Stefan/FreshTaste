@@ -10,6 +10,7 @@ import { categories, type CategoryId, colors, fonts, shadow } from '@/theme/toke
 import { CategoryTile } from '@/ui/category-tile';
 import { FarmAvatar } from '@/ui/farm-avatar';
 import { NavIcon } from '@/ui/nav-icon';
+import { PendingBanner } from '@/ui/pending-banner';
 import { ProductCard } from '@/ui/product-card';
 import { useStore } from '@/state/store';
 import { Squish } from '@/ui/squish';
@@ -47,6 +48,8 @@ export default function HomeScreen() {
           Svježe sa farmi{'\n'}
           <Text style={{ color: colors.leaf }}>u tvojoj blizini</Text>
         </Heading>
+
+        <PendingBanner />
 
         <View style={styles.search}>
           <NavIcon name="search" color={colors.muted} size={20} />
