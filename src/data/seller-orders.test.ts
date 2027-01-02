@@ -192,6 +192,12 @@ describe('changeOrder', () => {
 });
 
 describe('orderChangeMessage', () => {
+  it('only the length check of the reply says it is too long', () => {
+    const other = { message: 'violates check constraint "orders_buyer_note_len"', code: '23514' };
+    expect(orderChangeMessage(other)).not.toContain('predugačka');
+    expect(orderChangeMessage(other)).toContain('nije sačuvana');
+  });
+
   it.each([
     [{ message: 'the reply can no longer be changed' }, 'završena'],
     [{ message: 'only the farm can write the reply', code: '42501' }, 'Nemaš pravo'],

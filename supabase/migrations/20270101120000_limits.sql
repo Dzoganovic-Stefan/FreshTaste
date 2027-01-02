@@ -106,7 +106,7 @@ begin
     where jsonb_typeof(e) <> 'object'
        or (e ->> 'product_id') is null
        or (e ->> 'qty') is null
-       or (e ->> 'qty')::int not between 1 and 99
+       or case when (e ->> 'qty') ~ '^[0-9]{1,2}$' then (e ->> 'qty')::int not between 1 and 99 else true end
   ) then
     raise exception 'invalid cart line (qty must be 1-99)' using errcode = '22023';
   end if;

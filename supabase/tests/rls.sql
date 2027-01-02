@@ -132,6 +132,12 @@ begin
   begin perform public.place_orders(json_build_array(json_build_object('product_id', v_px, 'qty', 0))::jsonb, json_build_object(v_fx, v_d)::jsonb);
     raise exception 'TEST FAILED: qty 0 accepted';
   exception when invalid_parameter_value then t := t + 1; end;
+  begin perform public.place_orders(json_build_array(json_build_object('product_id', v_px, 'qty', 2.5))::jsonb, json_build_object(v_fx, v_d)::jsonb);
+    raise exception 'TEST FAILED: qty 2.5 accepted';
+  exception when invalid_parameter_value then t := t + 1; end;
+  begin perform public.place_orders(json_build_array(json_build_object('product_id', v_px, 'qty', 'abc'))::jsonb, json_build_object(v_fx, v_d)::jsonb);
+    raise exception 'TEST FAILED: qty "abc" accepted';
+  exception when invalid_parameter_value then t := t + 1; end;
   begin perform public.place_orders('[]'::jsonb, '{}'::jsonb);
     raise exception 'TEST FAILED: empty cart accepted';
   exception when invalid_parameter_value then t := t + 1; end;
