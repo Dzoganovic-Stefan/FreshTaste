@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useCatalog } from '@/data/catalog-provider';
+import { PRODUCT_NAME_MAX, UNIT_MAX } from '@/data/limits';
 import { saveProduct, validateProduct, type SaveAttempt } from '@/data/seller';
 import type { OwnFarm, Product } from '@/data/types';
 import { centsToInput, parseEurToCents } from '@/lib/format';
@@ -100,7 +101,13 @@ function ProductForm({ farm, existing }: { farm: OwnFarm; existing: Product | nu
         }}
         onError={setError}
       />
-      <TextField label="Naziv" value={name} onChangeText={setName} maxLength={60} />
+      <TextField
+        label="Naziv"
+        value={name}
+        onChangeText={setName}
+        maxLength={PRODUCT_NAME_MAX}
+        limitHint
+      />
 
       <View style={styles.block}>
         <Text style={styles.label}>Kategorija</Text>
@@ -137,7 +144,8 @@ function ProductForm({ farm, existing }: { farm: OwnFarm; existing: Product | nu
           value={unit}
           onChangeText={setUnit}
           placeholder="kg, kom, tegla 450 g"
-          maxLength={40}
+          maxLength={UNIT_MAX}
+          limitHint
         />
         <View style={styles.chips}>
           {UNIT_HINTS.map((u) => (

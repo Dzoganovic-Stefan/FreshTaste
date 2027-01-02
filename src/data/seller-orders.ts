@@ -46,7 +46,7 @@ export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
 
 export function orderChangeMessage(e: { message: string; code?: string }): string {
   const m = e.message.toLowerCase();
-  if (m.includes('seller_note_len') || m.includes('check constraint')) {
+  if (m.includes('seller_note_len')) {
     return 'Poruka je predugačka (najviše 300 znakova).';
   }
   if (m.includes('no longer be changed')) {

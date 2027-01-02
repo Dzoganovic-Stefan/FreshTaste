@@ -19,13 +19,17 @@ export function useFarmOrders(client: SupabaseClient | null, farmId: string) {
   const [state, setState] = useState<FarmOrdersState>({ status: 'loading', orders: [] });
   const changes = useRef(0);
 
-  /** Resolves to true when the orders were read (false: the request failed, the list is as it was). */
+  /**
+   * Resolves to true when the orders that were read are now on the screen. False: the request failed, or
+   * its answer was dropped because of a newer local change; the list is as it was.
+   */
   const load = useCallback(async (): Promise<boolean> => {
     if (!client) return false;
     const started = changes.current;
     try {
       const orders = await fetchFarmOrders(client, farmId);
-      if (started === changes.current) setState({ status: 'ready', orders });
+      if (started !== changes.current) return false;
+      setState({ status: 'ready', orders });
       return true;
     } catch {
       setState((s) => (s.status === 'ready' ? s : { status: 'error', orders: s.orders }));

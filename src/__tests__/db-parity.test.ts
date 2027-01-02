@@ -2,6 +2,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import {
+  ADDRESS_MAX,
+  DAILY_ORDERS_MAX,
+  DISPLAY_NAME_MAX,
+  FARM_DESCRIPTION_MAX,
+  FARM_NAME_MAX,
+  limitMessage,
+  PENDING_ORDERS_MAX,
+  PICKUP_HOURS_MAX,
+  PICTURES_PER_FARM_MAX,
+  PRODUCT_NAME_MAX,
+  PRODUCTS_PER_FARM_MAX,
+  TOWN_MAX,
+  UNIT_MAX,
+} from '@/data/limits';
 import { FARM_COLUMNS } from '@/data/mappers';
 import { FARM_ORDER_COLUMNS, ORDER_COLUMNS } from '@/data/orders';
 import { sampleFarms, sampleProducts } from '@/data/sample-data';
@@ -190,6 +205,100 @@ it('rls.sql checks the step 9 rules (so db:test covers them once the migration i
     'p_notes',
     'unique_violation',
     'RLS_TESTS_PASSED: % checks',
+  ]) {
+    expect(rls).toContain(needle);
+  }
+});
+
+// --- step 9d: limits ------------------------------------------------------------------------------
+const step9d = read('supabase', 'migrations', '20270101120000_limits.sql');
+const sql9d = step9d.replace(/--.*$/gm, ''); // only the code counts
+
+it('the lengths in the database are the ones the app uses', () => {
+  for (const [name, column, max] of [
+    ['farms_name_len', 'name', FARM_NAME_MAX],
+    ['farms_town_len', 'town', TOWN_MAX],
+    ['farms_address_len', 'pickup_address', ADDRESS_MAX],
+    ['farms_hours_len', 'pickup_hours', PICKUP_HOURS_MAX],
+    ['farms_description_len', 'description', FARM_DESCRIPTION_MAX],
+    ['products_name_len', 'name', PRODUCT_NAME_MAX],
+    ['products_unit_len', 'unit', UNIT_MAX],
+    ['profiles_display_name_len', 'display_name', DISPLAY_NAME_MAX],
+  ] as const) {
+    expect(sql9d).toContain(`constraint ${name} check (char_length(${column}) <= ${max});`);
+  }
+  expect(sql9d).toContain(`), ${DISPLAY_NAME_MAX})`); // the sign-up cut
+});
+
+it('the counts in the database are the ones the app names', () => {
+  expect(sql9d).toContain(`v_pending + v_new > ${PENDING_ORDERS_MAX} `);
+  expect(sql9d).toContain(`v_day + v_new > ${DAILY_ORDERS_MAX} `);
+  expect(sql9d).toContain(`>= ${PRODUCTS_PER_FARM_MAX} then`);
+  expect(sql9d).toContain(`>= ${PICTURES_PER_FARM_MAX} then`);
+});
+
+it('every database refusal of step 9d has a message in the app', () => {
+  const names = [
+    ...sql9d.matchAll(/add constraint (\w+)/g),
+    ...sql9d.matchAll(/raise exception '(limit: [a-z ]+?) \(/g),
+  ].map((m) => m[1]);
+  expect(names.length).toBe(15); // 8 lengths, 3 links, 4 counts
+  for (const n of names) expect(limitMessage({ message: n })).toBeTruthy();
+});
+
+it('place_orders keeps its arguments and locks the buyer before it counts', () => {
+  const fn = sql9d.slice(sql9d.indexOf('create or replace function public.place_orders('));
+  const signature = (s: string) =>
+    s
+      .match(/create (?:or replace )?function public\.place_orders\(([\s\S]*?)\)\s+returns/)?.[1]
+      .replace(/\s+/g, ' ');
+  expect(signature(fn)).toBe(signature(step9));
+  expect(sql9d).not.toContain('drop function');
+  const lock = fn.indexOf("hashtextextended('place_orders:' || v_uid::text, 0)");
+  const replay = fn.indexOf('o.request_id = p_request_id limit 1');
+  const count = fn.indexOf('into v_pending, v_day');
+  const insert = fn.indexOf('insert into public.orders');
+  expect(lock).toBeGreaterThan(-1);
+  expect(lock).toBeLessThan(replay);
+  expect(replay).toBeLessThan(count);
+  expect(count).toBeLessThan(insert);
+});
+
+it('picture links are tied to the bucket of the project and to the farm', () => {
+  expect(sql9d).toContain(`/storage/v1/object/public/${BUCKET}/'::text`);
+  for (const [column, farm] of [
+    ['logo_url', 'id'],
+    ['cover_url', 'id'],
+    ['photo_url', 'farm_id'],
+  ]) {
+    expect(sql9d).toContain(`check (public.is_farm_picture(${column}, ${farm}));`);
+  }
+});
+
+it('the demo data is within the limits and has no picture links', () => {
+  for (const f of sampleFarms) {
+    expect(f.name.length).toBeLessThanOrEqual(FARM_NAME_MAX);
+    expect(f.town.length).toBeLessThanOrEqual(TOWN_MAX);
+    expect(f.pickupAddress.length).toBeLessThanOrEqual(ADDRESS_MAX);
+    expect(f.pickupHours.length).toBeLessThanOrEqual(PICKUP_HOURS_MAX);
+    expect(f.description.length).toBeLessThanOrEqual(FARM_DESCRIPTION_MAX);
+  }
+  for (const p of sampleProducts) {
+    expect(p.name.length).toBeLessThanOrEqual(PRODUCT_NAME_MAX);
+    expect(p.unit.length).toBeLessThanOrEqual(UNIT_MAX);
+  }
+  expect(seed).not.toMatch(/logo_url|cover_url|photo_url/);
+});
+
+it('rls.sql checks the step 9d limits', () => {
+  const rls = read('supabase', 'tests', 'rls.sql');
+  for (const needle of [
+    'limit: pending%',
+    'limit: daily%',
+    'limit: products%',
+    'limit: pictures%',
+    'public.farm_images_base()',
+    "repeat('č', 61)",
   ]) {
     expect(rls).toContain(needle);
   }

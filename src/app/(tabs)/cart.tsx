@@ -154,6 +154,7 @@ export default function CartScreen() {
               value={notes[g.farm.id] ?? ''}
               onChangeText={(t) => setNotes((s) => ({ ...s, [g.farm.id]: t }))}
               maxLength={NOTE_MAX}
+              limitHint
               editable={!busy}
             />
           </View>

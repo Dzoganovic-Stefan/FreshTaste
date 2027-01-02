@@ -139,7 +139,7 @@ async function main() {
     await page.getByText('Moje narudžbe', { exact: true }).waitFor({ timeout: 10000 });
     check(page.url().endsWith('/orders'), 'order goes to orders screen');
     check(
-      (await page.getByText('Čeka potvrdu farme').count()) === 2,
+      (await page.getByText('Čeka potvrdu farme', { exact: true }).count()) === 2,
       'two orders created, one per farm',
     );
     check(await page.getByText(/Ukupno 19,00\s€/).isVisible(), 'honey order total 19,00 €');
@@ -147,6 +147,10 @@ async function main() {
     check(
       (await page.getByLabel('Tvoja poruka: Dolazimo između 10 i 13').count()) === 1,
       'the message to the farm is shown on that order only (sample mode)',
+    );
+    check(
+      (await page.getByText('Na čekanju (2)').filter({ visible: true }).count()) === 1,
+      'the orders are grouped: "Na čekanju (2)"',
     );
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, 'step8-orders-390.png') });
@@ -163,22 +167,56 @@ async function main() {
     await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
     await vegCard.getByRole('button', { name: 'Odustani' }).click();
     check(
-      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 2,
+      (await page
+        .getByText('Čeka potvrdu farme', { exact: true })
+        .filter({ visible: true })
+        .count()) === 2,
       '"Odustani" cancels nothing',
     );
     await vegCard.getByRole('button', { name: 'Otkaži narudžbu' }).click();
     await vegCard.getByRole('button', { name: 'Da, otkaži' }).click();
     await vegCard.getByText('Otkazano').waitFor({ timeout: 10000 });
     check(
-      (await page.getByText('Čeka potvrdu farme').filter({ visible: true }).count()) === 1 &&
-        (await vegCard.getByRole('button').count()) === 0,
+      (await page
+        .getByText('Čeka potvrdu farme', { exact: true })
+        .filter({ visible: true })
+        .count()) === 1 && (await vegCard.getByRole('button').count()) === 0,
       'the cancelled order shows "Otkazano" without buttons; the other stays pending',
     );
 
+    check(
+      (await page.getByText('Na čekanju (1)').filter({ visible: true }).count()) === 1 &&
+        (await page.getByText('Završene (1)').filter({ visible: true }).count()) === 1,
+      'the cancelled order moved to "Završene"',
+    );
+
+    await page.getByLabel('Nazad').filter({ visible: true }).click();
+    await page.getByText('Početna', { exact: true }).filter({ visible: true }).click();
+    const banner = page
+      .getByRole('button', { name: 'Čeka potvrdu farme: 1' })
+      .filter({ visible: true });
+    await banner.waitFor({ timeout: 10000 });
+    await banner.scrollIntoViewIfNeeded(); // the home tab was left scrolled down
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step9e-home-banner-390.png') });
+    await banner.click();
+    await page.getByText('Na čekanju (1)').filter({ visible: true }).waitFor({ timeout: 10000 });
+    check(true, 'the banner on Početna opens Moje narudžbe');
     await page.getByLabel('Nazad').filter({ visible: true }).click();
     await page.getByText('Nalog', { exact: true }).filter({ visible: true }).click();
     await page.getByText(/Probni režim/).waitFor({ timeout: 10000 });
     check(true, 'account tab in sample mode explains there is no login');
+    // The other tabs stay mounted underneath, so count only the banner that is on top at its place.
+    const onTop = await page.getByRole('button', { name: 'Čeka potvrdu farme: 1' }).evaluateAll(
+      (els) =>
+        els.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }).length,
+    );
+    check(onTop === 1, 'the account tab shows the banner too');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(out, 'step9e-account-banner-390.png') });
 
     check(errors.length === 0, 'no console errors: ' + JSON.stringify(errors));
   } finally {

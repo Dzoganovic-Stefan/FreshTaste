@@ -6,12 +6,19 @@ import { colors, fonts, radii, shadow } from '@/theme/tokens';
 /** Labelled input in the style of the home search bar; the border turns green on focus. */
 export function TextField({
   label,
+  limitHint,
   style,
   onFocus,
   onBlur,
   ...rest
-}: TextInputProps & { label: string }) {
+}: TextInputProps & {
+  label: string;
+  /** Say "Najviše N znakova." once the field is full (the input itself just stops taking letters). */
+  limitHint?: boolean;
+}) {
   const [focused, setFocused] = useState(false);
+  const max = rest.maxLength;
+  const full = !!limitHint && !!max && (rest.value?.length ?? 0) >= max;
   return (
     <View style={styles.wrap}>
       <Text style={styles.label}>{label}</Text>
@@ -29,6 +36,7 @@ export function TextField({
         }}
         style={[styles.input, focused && styles.focused, style]}
       />
+      {full && <Text style={styles.hint}>Najviše {max} znakova.</Text>}
     </View>
   );
 }
@@ -49,4 +57,5 @@ const styles = StyleSheet.create({
     ...shadow.soft,
   },
   focused: { borderColor: colors.leaf },
+  hint: { fontFamily: fonts.body, fontSize: 12, color: colors.muted },
 });

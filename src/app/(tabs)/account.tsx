@@ -8,6 +8,7 @@ import { useStore } from '@/state/store';
 import { colors, fonts, radii, shadow } from '@/theme/tokens';
 import { Button } from '@/ui/button';
 import { FarmIcon } from '@/ui/farm-icon';
+import { PendingBanner } from '@/ui/pending-banner';
 import { Tag } from '@/ui/tag';
 import { Body, Heading } from '@/ui/text';
 
@@ -27,6 +28,7 @@ export default function AccountScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <FarmIcon name="tractor" size={56} />
         <Heading size={30}>Nalog</Heading>
+        <PendingBanner />
 
         {client && !ready && <Body muted>Provjeravam prijavu…</Body>}
 

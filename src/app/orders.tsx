@@ -4,6 +4,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCatalog } from '@/data/catalog-provider';
+import { groupOrders } from '@/data/order-groups';
 import type { Order, OrderStatus } from '@/data/types';
 import { formatEur } from '@/lib/format';
 import { formatPickupDate } from '@/lib/pickup';
@@ -110,6 +111,95 @@ export default function OrdersScreen() {
   // A seller's orders are the orders OF THEIR FARM.
   if (isSeller) return <Redirect href="/seller/orders" />;
 
+  const card = (o: Order) => {
+    // A farm that is not in the catalog (not approved, hidden) must not make the order vanish.
+    const farm = catalog.farms.find((f) => f.id === o.farmId);
+    const farmName = farm?.name ?? 'Farma trenutno nije dostupna';
+    const s = statusLabel[o.status];
+    const pending = o.status === 'pending';
+    const here = busyId === o.id;
+    const busy = busyId !== null;
+    const note = noticeFor(notice, o);
+    return (
+      <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farmName}`}>
+        <View style={styles.row}>
+          <Text style={styles.farm}>{farmName}</Text>
+          <Tag label={s.label} color={s.color} />
+        </View>
+        {o.lines.map((l) => (
+          <View key={l.productId} style={styles.row}>
+            <Body>
+              {l.qty} × {l.name}
+            </Body>
+            <Body>{formatEur(l.qty * l.priceCents)}</Body>
+          </View>
+        ))}
+        <View style={[styles.row, styles.divider]}>
+          <Text style={styles.total}>Ukupno {formatEur(o.totalCents)}</Text>
+        </View>
+        <Body muted style={styles.small}>
+          {farm
+            ? `Preuzimanje ${formatPickupDate(o.pickupDate)} · ${farm.pickupHours} · ${farm.pickupAddress}`
+            : `Preuzimanje ${formatPickupDate(o.pickupDate)}`}
+        </Body>
+        {o.buyerNote ? (
+          <View style={styles.quote} accessibilityLabel={`Tvoja poruka: ${o.buyerNote}`}>
+            <Text style={styles.quoteLabel}>Tvoja poruka farmi</Text>
+            <Text style={styles.quoteText}>{o.buyerNote}</Text>
+          </View>
+        ) : null}
+        {o.sellerNote ? (
+          <View style={styles.quote} accessibilityLabel={`Odgovor farme: ${o.sellerNote}`}>
+            <Text style={styles.quoteLabel}>Odgovor farme</Text>
+            <Text style={styles.quoteText}>{o.sellerNote}</Text>
+          </View>
+        ) : null}
+        {note && (
+          <Text
+            style={note.kind === 'error' ? styles.error : styles.info}
+            accessibilityRole="alert"
+          >
+            {note.text}
+          </Text>
+        )}
+        {pending &&
+          (confirming === o.id ? (
+            <>
+              <Body>Otkazati ovu narudžbu? Farma će vidjeti da je otkazana.</Body>
+              <View style={styles.actions}>
+                <View style={styles.flex}>
+                  <Button
+                    label={here ? 'Čuvam…' : 'Da, otkaži'}
+                    variant="dark"
+                    disabled={busy}
+                    onPress={() => void cancel(o)}
+                  />
+                </View>
+                <View style={styles.flex}>
+                  <Button
+                    label="Odustani"
+                    variant="light"
+                    disabled={busy}
+                    onPress={() => setConfirming(null)}
+                  />
+                </View>
+              </View>
+            </>
+          ) : (
+            <Button
+              label="Otkaži narudžbu"
+              variant="light"
+              disabled={busy}
+              onPress={() => {
+                setNotice(null);
+                setConfirming(o.id);
+              }}
+            />
+          ))}
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView
@@ -144,94 +234,14 @@ export default function OrdersScreen() {
           (ordersStatus === 'idle' || ordersStatus === 'ready') &&
           user !== null && <Body muted>Još nemaš narudžbi.</Body>}
         {orders.length === 0 && !client && <Body muted>Još nemaš narudžbi.</Body>}
-        {orders.map((o) => {
-          // A farm that is not in the catalog (not approved, hidden) must not make the order vanish.
-          const farm = catalog.farms.find((f) => f.id === o.farmId);
-          const farmName = farm?.name ?? 'Farma trenutno nije dostupna';
-          const s = statusLabel[o.status];
-          const pending = o.status === 'pending';
-          const here = busyId === o.id;
-          const busy = busyId !== null;
-          const note = noticeFor(notice, o);
-          return (
-            <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${farmName}`}>
-              <View style={styles.row}>
-                <Text style={styles.farm}>{farmName}</Text>
-                <Tag label={s.label} color={s.color} />
-              </View>
-              {o.lines.map((l) => (
-                <View key={l.productId} style={styles.row}>
-                  <Body>
-                    {l.qty} × {l.name}
-                  </Body>
-                  <Body>{formatEur(l.qty * l.priceCents)}</Body>
-                </View>
-              ))}
-              <View style={[styles.row, styles.divider]}>
-                <Text style={styles.total}>Ukupno {formatEur(o.totalCents)}</Text>
-              </View>
-              <Body muted style={styles.small}>
-                {farm
-                  ? `Preuzimanje ${formatPickupDate(o.pickupDate)} · ${farm.pickupHours} · ${farm.pickupAddress}`
-                  : `Preuzimanje ${formatPickupDate(o.pickupDate)}`}
-              </Body>
-              {o.buyerNote ? (
-                <View style={styles.quote} accessibilityLabel={`Tvoja poruka: ${o.buyerNote}`}>
-                  <Text style={styles.quoteLabel}>Tvoja poruka farmi</Text>
-                  <Text style={styles.quoteText}>{o.buyerNote}</Text>
-                </View>
-              ) : null}
-              {o.sellerNote ? (
-                <View style={styles.quote} accessibilityLabel={`Odgovor farme: ${o.sellerNote}`}>
-                  <Text style={styles.quoteLabel}>Odgovor farme</Text>
-                  <Text style={styles.quoteText}>{o.sellerNote}</Text>
-                </View>
-              ) : null}
-              {note && (
-                <Text
-                  style={note.kind === 'error' ? styles.error : styles.info}
-                  accessibilityRole="alert"
-                >
-                  {note.text}
-                </Text>
-              )}
-              {pending &&
-                (confirming === o.id ? (
-                  <>
-                    <Body>Otkazati ovu narudžbu? Farma će vidjeti da je otkazana.</Body>
-                    <View style={styles.actions}>
-                      <View style={styles.flex}>
-                        <Button
-                          label={here ? 'Čuvam…' : 'Da, otkaži'}
-                          variant="dark"
-                          disabled={busy}
-                          onPress={() => void cancel(o)}
-                        />
-                      </View>
-                      <View style={styles.flex}>
-                        <Button
-                          label="Odustani"
-                          variant="light"
-                          disabled={busy}
-                          onPress={() => setConfirming(null)}
-                        />
-                      </View>
-                    </View>
-                  </>
-                ) : (
-                  <Button
-                    label="Otkaži narudžbu"
-                    variant="light"
-                    disabled={busy}
-                    onPress={() => {
-                      setNotice(null);
-                      setConfirming(o.id);
-                    }}
-                  />
-                ))}
-            </View>
-          );
-        })}
+        {groupOrders(orders).map((g) => (
+          <View key={g.title} style={styles.group}>
+            <Heading>
+              {g.title} ({g.orders.length})
+            </Heading>
+            {g.orders.map(card)}
+          </View>
+        ))}
         <Button label="Nastavi kupovinu" variant="light" onPress={() => router.navigate('/')} />
       </ScrollView>
     </SafeAreaView>
@@ -242,6 +252,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.cream },
   content: { padding: 20, gap: 14, paddingBottom: 48 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  group: { gap: 14 },
   card: {
     backgroundColor: colors.white,
     borderRadius: radii.card,

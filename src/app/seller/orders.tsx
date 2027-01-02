@@ -83,6 +83,7 @@ function FarmOrders({ farm }: { farm: OwnFarm }) {
     try {
       const res = await changeOrder(client, o, { status, note: noteOf(o) });
       if (res === 'stale') {
+        setRefusing(null); // the question was about the order as it was
         const reloaded = await load();
         setNotice({ kind: 'info', text: reloaded ? STALE_TEXT : STALE_NOT_RELOADED });
       } else {
@@ -136,6 +137,8 @@ function FarmOrders({ farm }: { farm: OwnFarm }) {
         const here = busyId === o.id;
         const note = noteOf(o);
         const noteChanged = note.trim() !== (o.sellerNote ?? '');
+        // only a new order can be refused: a refresh that moves it on takes the question away
+        const asking = refusing === o.id && o.status === 'pending';
         return (
           <View key={o.id} style={styles.card} accessibilityLabel={`Narudžba ${o.buyerName}`}>
             <View style={styles.row}>
@@ -190,7 +193,7 @@ function FarmOrders({ farm }: { farm: OwnFarm }) {
                   editable={!busy}
                   style={styles.noteInput}
                 />
-                {refusing === o.id ? (
+                {asking ? (
                   <View style={styles.actions}>
                     <View style={styles.flex}>
                       <Button
@@ -232,7 +235,7 @@ function FarmOrders({ farm }: { farm: OwnFarm }) {
                     )}
                   </View>
                 )}
-                {noteChanged && refusing !== o.id && (
+                {noteChanged && !asking && (
                   <Button
                     label={here ? 'Čuvam…' : 'Sačuvaj poruku'}
                     variant="light"

@@ -13,6 +13,14 @@ import {
   type FarmRow,
   type ProductRow,
 } from './mappers';
+import {
+  ADDRESS_MAX,
+  FARM_NAME_MAX,
+  limitMessage,
+  PRODUCT_NAME_MAX,
+  TOWN_MAX,
+  UNIT_MAX,
+} from './limits';
 import { send, writeOutcome } from './outcome';
 import type { OwnFarm, PickupWindow, Product } from './types';
 
@@ -50,9 +58,16 @@ export type FarmInput = {
 /** First problem in the form, as a message for the screen; null when it can be saved. */
 export function validateFarm(v: FarmInput): string | null {
   if (!v.name.trim()) return 'Upiši naziv farme.';
+  if (v.name.trim().length > FARM_NAME_MAX) {
+    return `Naziv farme je predug (najviše ${FARM_NAME_MAX} znakova).`;
+  }
   if (!v.town.trim()) return 'Upiši mjesto.';
+  if (v.town.trim().length > TOWN_MAX) return `Mjesto je predugačko (najviše ${TOWN_MAX} znakova).`;
   if (!v.location) return 'Izaberi lokaciju: uzmi svoju lokaciju ili izaberi mjesto sa liste.';
   if (!v.pickupAddress.trim()) return 'Upiši adresu za preuzimanje.';
+  if (v.pickupAddress.trim().length > ADDRESS_MAX) {
+    return `Adresa je predugačka (najviše ${ADDRESS_MAX} znakova).`;
+  }
   if (v.pickup.days.length === 0) return 'Izaberi bar jedan dan preuzimanja.';
   const { fromHour, toHour } = v.pickup;
   if (!(fromHour >= 0 && fromHour <= 23 && toHour >= 1 && toHour <= 24 && toHour > fromHour)) {
@@ -190,7 +205,7 @@ export async function saveFarm(
       await removeFarmImage(client, old); // the replaced file is not kept
     } else if (outcome === 'rejected') {
       await removeFarmImage(client, url); // the server said no: the new file belongs to nothing
-      imageError = IMAGE_NOT_SAVED;
+      imageError = limitMessage(res.error!) ?? IMAGE_NOT_SAVED;
     } else {
       const fresh = await fetchMyFarm(client, userId).catch(() => null);
       if (fresh && fresh[prop] === url) {
@@ -205,6 +220,8 @@ export async function saveFarm(
 }
 
 export function farmErrorMessage(e: { message: string; code?: string }): string {
+  const limit = limitMessage(e);
+  if (limit) return limit;
   if (e.code === '23505') return 'Već imaš farmu.';
   if (e.code === '42501') return 'Nemaš pravo da napraviš ili izmijeniš ovu farmu.';
   return 'Farma nije sačuvana. Provjeri vezu i pokušaj ponovo.';
@@ -222,15 +239,21 @@ export type ProductInput = {
 export function validateProduct(v: ProductInput, hasPhoto: boolean): string | null {
   if (!hasPhoto) return 'Dodaj fotografiju proizvoda.';
   if (!v.name.trim()) return 'Upiši naziv proizvoda.';
-  if (v.name.trim().length > 60) return 'Naziv je predug (najviše 60 slova).';
+  if (v.name.trim().length > PRODUCT_NAME_MAX) {
+    return `Naziv je predug (najviše ${PRODUCT_NAME_MAX} znakova).`;
+  }
   if (!v.category) return 'Izaberi kategoriju.';
   if (v.priceCents === null) return 'Upiši cijenu u eurima, na primjer 9,50.';
   if (!v.unit.trim()) return 'Upiši jedinicu, na primjer kg ili tegla.';
-  if (v.unit.trim().length > 40) return 'Jedinica je predugačka (najviše 40 slova).';
+  if (v.unit.trim().length > UNIT_MAX) {
+    return `Jedinica je predugačka (najviše ${UNIT_MAX} znakova).`;
+  }
   return null;
 }
 
 export function productErrorMessage(e: { message: string; code?: string }): string {
+  const limit = limitMessage(e);
+  if (limit) return limit;
   if (e.code === '42501') return 'Nemaš pravo da mijenjaš ovaj proizvod.';
   return 'Proizvod nije sačuvan. Provjeri vezu i pokušaj ponovo.';
 }

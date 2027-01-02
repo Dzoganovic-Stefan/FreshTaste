@@ -1,5 +1,7 @@
 -- FreshTaste demo data: the same 6 farms and 9 products as src/data/sample-data.ts.
 -- Demo farms have no owner (owner_id null) and are approved, so the app is not empty. Safe to re-run.
+-- Stays within the limits of 20270101120000_limits.sql (text lengths, at most 100 products per farm)
+-- and has no picture links, so it runs before and after that migration.
 
 insert into public.farms (id, owner_id, approved, name, town, lat, lng, description, pickup_address, pickup_hours, pickup_days, pickup_from_hour, pickup_to_hour)
 values

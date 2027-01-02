@@ -268,6 +268,36 @@ describe('Narudžbe farme', () => {
       expect(screen.getByLabelText('Narudžba Mila Kupac')).toBeTruthy(); // the list is still shown
     });
 
+    const question = () => screen.queryByRole('button', { name: 'Da, odbij' });
+
+    it('closes the "Da, odbij" question when the order turns out to be changed', async () => {
+      const { client, rows, control } = ordersDb([order('o1')]);
+      await renderOrders(client);
+      await screen.findByLabelText('Narudžba Mila Kupac');
+      await press('Odbij');
+      rows[0].status = 'confirmed'; // confirmed elsewhere; the screen still shows "Nova narudžba"
+      await press('Da, odbij');
+      expect(await screen.findByText(/Narudžba se u međuvremenu promijenila/)).toBeTruthy();
+      expect(await screen.findByText('Potvrđeno')).toBeTruthy();
+      expect(question()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Spremno' })).toBeTruthy();
+      expect(control.changes).toHaveLength(1);
+      expect(rows[0].status).toBe('confirmed'); // not refused
+    });
+
+    it('closes the question also when the list cannot be reloaded', async () => {
+      const { client, rows, control } = ordersDb([order('o1')]);
+      await renderOrders(client);
+      await screen.findByLabelText('Narudžba Mila Kupac');
+      await press('Odbij');
+      rows[0].status = 'cancelled';
+      control.onStale = () => (control.down = true);
+      await press('Da, odbij');
+      expect(await screen.findByText(/listu nisam uspio da osvježim/)).toBeTruthy();
+      expect(question()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Odbij' })).toBeTruthy();
+    });
+
     it('a lost answer: the order is read again and, if it holds the change, it counts as saved', async () => {
       const { client, rows, control, calls } = ordersDb([order('o1')]);
       await renderOrders(client);
@@ -355,6 +385,19 @@ describe('refreshing in the background', () => {
     expect(screen.getByLabelText('Narudžba Mila Kupac')).toBeTruthy();
     expect(screen.queryByText(/Ne mogu da učitam narudžbe/)).toBeNull();
     control.down = false;
+  });
+
+  it('takes the open "Da, odbij" question away when the order is no longer new', async () => {
+    const { client, rows } = ordersDb([order('o1')]);
+    await renderOrders(client);
+    await screen.findByLabelText('Narudžba Mila Kupac');
+    await press('Odbij');
+    expect(screen.getByRole('button', { name: 'Da, odbij' })).toBeTruthy();
+    rows[0].status = 'confirmed';
+    await tick(30_500);
+    expect(await screen.findByText('Potvrđeno')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Da, odbij' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Spremno' })).toBeTruthy();
   });
 
   it('never overwrites what the seller is typing', async () => {
