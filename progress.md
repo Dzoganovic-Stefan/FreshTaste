@@ -10,7 +10,7 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - Step 4 merged 2026-12-27 (PR #7), before the manual check. Automated checks pass; checks.md stays `unresolved` until Stefan reports the result of docs/step4-manual-check.md (real email link and 6-digit code).
 - Done: step 7a Moja farma + step 7 Moji proizvodi / Dodaj proizvod, merged 2026-12-30 (PR #9). Stefan reported on 2026-12-30 that he passed docs/step7-manual-check.md; on 2026-12-31 he corrected this: he checked steps 7 and 7a ONLY in a browser on his Mac (his report; Claude did not see it). Login on the phone and sending a picture with the phone camera were NOT checked. Row 7a stays `pass` (no camera in its requirement), row 7 is back to `unresolved` in checks.md. The step 7 migration is applied to the real project (checks.md row 7db).
 - Done: step 9 seller orders + buyer cancel, PR #10 merged into main (7646d36). Stefan reported on 2026-12-31 "sve u redu" for step 9. Phone and camera remain unchecked. Row 9f is `pass`, row 9db is `pass`; rows 9 and 9c keep their verdicts.
-- Running: branch `step-9d-limits` (from main 7646d36, pushed, NOT merged): step 9e buyer's order overview (row 9e `pass`) and step 9d database limits (row 9d `unresolved`, row 9ddb `unresolved`). The migration `20270101120000_limits.sql` is NOT applied to the real project; nothing was run against it (no `db push`, `db query`, `db:test`, `e2e:live`). Until it is applied, `npm run db:test` on the real project fails, because `rls.sql` now calls `public.farm_images_base()`.
+- Running: branch `step-9d-limits` (from main 7646d36, pushed, NOT merged): step 9e buyer's order overview (row 9e `pass`) and step 9d database limits (row 9d `unresolved`, row 9ddb `unresolved`). The migration `20270101120000_limits.sql` is NOT applied to the real project (2027-01-02: pre-checks, dry run and rolled-back trial done; no `db:test`, no `e2e:live`). Until it is applied, `npm run db:test` on the real project fails, because `rls.sql` now calls `public.farm_images_base()`.
 - Blocked: nothing. Step 4 and step 8 (with the database) wait for Stefan's manual check. Stefan merges, not Claude.
 - Before the pilot: `place_orders` must reject sellers and must not create a second order when the app retries after a lost response. Done in migration `20261229120000_seller_approval_images.sql`, applied to the real project on 2026-12-30. It dropped the old `place_orders(jsonb, jsonb)`; the merge of PR #9 brought the app that calls the new one, so `main` can order again. (Note for step 9: its migration drops the three-argument `place_orders` too; `main`'s app keeps ordering after it because a call without `p_notes` still works.)
 - Not started: 9b phone, 10 push + counter, 10a account deletion (now also clears `buyer_email` and `buyer_note`), 11 final check.
@@ -33,6 +33,9 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 - 2026-12-31 (next action): Stefan does docs/step9-manual-check.md with two real accounts, then merges. (The apply is done, see above.)
 
 - 2027-01-01 (steps 9e, 9d): `npm run check` exit 0 (31 suites, 455 tests), `npm run e2e` exit 0 (29 ok), `npm run e2e:seller` exit 0 (83 ok, fake backend). Local Postgres 17 stand-in (not Supabase): `RLS_TESTS_PASSED: 207 checks`, plus a two-connection test of the limits. Details in checks.md.
+
+- 2027-01-02 (review fixes, 9440c60): the "Da, odbij" question closes when the order changed (also after a background refresh); "Poruka je predugačka" only for `seller_note_len`; `load` in `farm-orders.ts` returns false when its answer is dropped; `place_orders` refuses a quantity that is not 1-2 digits with 22023. `npm run check` exit 0 (32 suites, 461 tests), `npm run e2e` 29 ok, `npm run e2e:seller` 83 ok, local Postgres stand-in 209 checks.
+- 2027-01-02 (real project, Stefan's OK): five read-only queries 0 rows, dry run listed only the limits migration, trial in `begin; … rollback;` = `RLS_TESTS_PASSED: 209 checks`, nothing left behind. The push itself was blocked by the Claude Code permission check, so the migration is not applied.
 
 ## Outputs
 
@@ -84,7 +87,8 @@ Read CLAUDE.md, plan.md and this file first when resuming.
 
 ## Next action
 
-- Stefan: review `step-9d-limits`. To apply the migration: run the read-only queries in its header, then give an explicit OK (row 9ddb). The app of this branch also works before the migration; the app of `main` keeps working after it.
+- Apply the migration (row 9ddb): `npx supabase db push --remote` (no seed), then `npm run db:test`, which must end with `RLS_TESTS_PASSED: 209 checks`. On 2027-01-02 the push was blocked by the Claude Code permission check; Stefan allows it or runs it.
+- Stefan: review `step-9d-limits`. The app of this branch also works before the migration; the app of `main` keeps working after it.
 - Stefan: login on the phone and a picture sent from the phone camera (row 7 is `unresolved` until then; steps 7 and 7a were checked only in a browser on his Mac).
 - Stefan: docs/step4-manual-check.md (real email link and 6-digit code on web and phone; step 4 stays `unresolved`).
 - Optional, needs his OK each time: `npm run e2e:live` against the real project (not run so far).
